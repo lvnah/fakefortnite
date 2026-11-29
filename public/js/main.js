@@ -18,7 +18,7 @@ import { Controls, CameraRig } from './controls.js';
 import { LootRenderer } from './loot.js';
 import { Net } from './network.js';
 import { UI } from './ui.js';
-import { ITEM_NAMES, WEAPONS, CONSUMABLES, LETHALS, TACTICALS, ATTACHMENTS, ATTACH_MAX, PERKS, PERK_SLOTS, WEAPON_AMMO, itemName, potionModel } from './items.js';
+import { ITEM_NAMES, WEAPONS, CONSUMABLES, LETHALS, TACTICALS, ATTACHMENTS, ATTACH_MAX, PERKS, PERK_SLOTS, WEAPON_AMMO, WEAPON_SKINS, itemName, potionModel } from './items.js';
 
 const cfg = window.GAME_CONFIG || {};
 const API = cfg.API_URL || 'api.php';
@@ -26,7 +26,7 @@ const TOKEN_KEY = 'bi_token';
 const PREDICTABLE = new Set(['lobby', 'alive', 'falling']);
 const RENDER_DELAY = 100;
 const DRIVER_SIDE = 0.42;   // place du conducteur : à gauche du centre du véhicule
-const CHEST_HEAR = 10;   // distance à laquelle on entend un coffre (m) : il faut s'approcher
+const CHEST_HEAR = 10;   // distance à laquelle on entend un caisson (m) : il faut s'approcher
 const TRACER = { pistol: 0xfff0b0, smg: 0xfff0b0, ar: 0xffe08a, pump: 0xffc070, sniper: 0x9fdcff, rocket: 0xffb060 };
 const KICK = { pistol: 0.018, smg: 0.007, ar: 0.011, pump: 0.05, sniper: 0.09, rocket: 0.06 };
 preloadCharacters(['knight']);
@@ -215,7 +215,7 @@ const activeClass = () => session.classes.list[session.classes.sel];
 
 const session = {
     token: localStorage.getItem(TOKEN_KEY), name: '', skin: localStorage.getItem('bi_skin') || 'knight',
-    classes: loadClasses(),
+    wskin: localStorage.getItem('bi_wskin') || 'standard', account: false, classes: loadClasses(),
 };
 let net = null;
 let game = null;
@@ -232,16 +232,24 @@ async function api(path, opts = {}) {
 ui.onLoadout = (classes) => {
     session.classes = classes;
     saveClasses();
-    lobbyChar?.setWeapon(activeClass().primary, 3);
+    lobbyChar?.setWeapon(activeClass().primary, 3, session.wskin);
     net?.send({ t: 'loadout', lo: activeClass() });
+};
+
+ui.onWeaponSkin = (id) => {
+    session.wskin = id;
+    localStorage.setItem('bi_wskin', id);
+    lobbyChar?.setWeapon(activeClass().primary, 3, id);
+    if (session.token) api('/player', { method: 'PATCH', body: JSON.stringify({ wskin: id }) }).catch(() => {});
 };
 
 ui.onSkin = (id) => {
     session.skin = id;
     localStorage.setItem('bi_skin', id);
+    if (session.token) api('/player', { method: 'PATCH', body: JSON.stringify({ skin: id }) }).catch(() => {});
     if (lobbyChar) lobbyScene.remove(lobbyChar.root);
     lobbyChar = new Character(id, null, { noLabel: true });
-    lobbyChar.setWeapon(activeClass().primary, 3);
+    lobbyChar.setWeapon(activeClass().primary, 3, session.wskin);
     lobbyScene.add(lobbyChar.root);
 };
 
@@ -254,27 +262,23 @@ async function initMenu() {
     addEventListener('pointerdown', () => initAudio(), { once: true });
     addEventListener('keydown', () => initAudio(), { once: true });
     let names = { knight: 'Chevalier', barbarian: 'Barbare', mage: 'Mage', rogue: 'Voleuse', hooded: 'Capuche', skel_warrior: 'Squelette guerrier', skel_mage: 'Squelette mage', skel_rogue: 'Squelette voleur', skel_minion: 'Sbire squelette' };
+    let wnames = Object.fromEntries(Object.entries(WEAPON_SKINS).map(([k, v]) => [k, v.name]));
     try {
-        names = (await api('/skins')).skins;
+        const sk = await api('/skins');
+        names = sk.skins;
+        wnames = sk.wskins ?? wnames;
+        ui.setPass((await api('/pass')).tiers);
         ui.populateLeaderboard((await api('/leaderboard')).top);
     } catch (e) {
         ui.menuStatus(`API indisponible : ${e.message}`);
     }
     ui.skin = session.skin in names ? session.skin : 'knight';
+    ui.wskin = session.wskin in wnames ? session.wskin : 'standard';
     ui.populateSkins(names);
+    ui.populateWeaponSkins(wnames);
     ui.populateLoadout(session.classes);
-    if (session.token) {
-        try {
-            const me = await api('/player');
-            session.name = me.name;
-            ui.setFormValues({ name: me.name });
-            ui.menuStatus(`Bon retour ${me.name}`);
-            ui.setStats(me);
-        } catch {
-            session.token = null;
-            localStorage.removeItem(TOKEN_KEY);
-        }
-    }
+    initAccountPanel();
+    await refreshProfile();
     const auto = sessionStorage.getItem('bi_autoplay');
     if (auto) {
         sessionStorage.removeItem('bi_autoplay');
@@ -286,13 +290,89 @@ async function initMenu() {
 }
 
 async function saveProfile(form) {
-    const body = JSON.stringify({ name: form.name, skin: form.skin });
+    const body = JSON.stringify({ name: form.name, skin: form.skin, wskin: session.wskin });
     const p = session.token ? await api('/player', { method: 'PATCH', body }) : await api('/player', { method: 'POST', body });
+    applyProfile(p);
+}
+
+/** Profil reçu de l'API : jeton, pseudo, tenue, skin d'arme, niveau et passe. */
+function applyProfile(p) {
     if (p.token) {
         session.token = p.token;
         localStorage.setItem(TOKEN_KEY, p.token);
     }
     session.name = p.name;
+    session.account = !!p.account;
+    session.skin = p.skin;
+    session.wskin = p.wskin ?? 'standard';
+    localStorage.setItem('bi_skin', session.skin);
+    localStorage.setItem('bi_wskin', session.wskin);
+    ui.setProfile(p);
+    ui.setStats(p);
+    lobbyChar?.setWeapon(activeClass().primary, 3, session.wskin);
+    ui.setFormValues({ name: p.name, skin: p.skin, wskin: session.wskin });
+    const pf = document.getElementById('pass-field');
+    if (pf) pf.classList.toggle('hidden', session.account);
+    for (const [id, show] of [['login', !session.account], ['register', !session.account], ['logout', session.account]]) {
+        document.getElementById(id)?.classList.toggle('hidden', !show);
+    }
+    document.getElementById('name').disabled = session.account;
+}
+
+/** Recharge le profil lié au jeton ; en invité, on affiche juste le niveau 1. */
+async function refreshProfile() {
+    if (!session.token) {
+        ui.setProfile(null);
+        ui.accStatus('Créez un compte pour sauvegarder votre progression.');
+        return;
+    }
+    try {
+        const me = await api('/player');
+        applyProfile(me);
+        ui.accStatus(me.account ? `Connecté en tant que ${me.name}` : 'Profil invité : créez un compte pour le garder.');
+        ui.menuStatus(`Bon retour ${me.name}`);
+    } catch {
+        session.token = null;
+        localStorage.removeItem(TOKEN_KEY);
+        ui.setProfile(null);
+    }
+}
+
+/** Boutons « se connecter » et « créer un compte ». */
+function initAccountPanel() {
+    const nameEl = document.getElementById('name');
+    const passEl = document.getElementById('password');
+    const call = async (path, label) => {
+        const name = nameEl.value.trim();
+        const password = passEl.value;
+        if (name.length < 2) { ui.accStatus('Pseudo trop court.', true); return; }
+        if (password.length < 6) { ui.accStatus('Mot de passe : 6 caractères minimum.', true); return; }
+        ui.accStatus('…');
+        try {
+            const p = await api(path, { method: 'POST', body: JSON.stringify({ name, password, skin: session.skin }) });
+            passEl.value = '';
+            applyProfile(p);
+            ui.accStatus(`${label} : bienvenue ${p.name} (niveau ${p.level})`);
+        } catch (e) {
+            ui.accStatus(e.message, true);
+        }
+    };
+    document.getElementById('login').onclick = () => call('/login', 'Connexion');
+    document.getElementById('register').onclick = () => call('/register', 'Compte créé');
+    document.getElementById('logout').onclick = async () => {
+        session.token = null;
+        session.account = false;
+        localStorage.removeItem(TOKEN_KEY);
+        nameEl.disabled = false;
+        nameEl.value = '';
+        passEl.value = '';
+        document.getElementById('pass-field')?.classList.remove('hidden');
+        document.getElementById('logout').classList.add('hidden');
+        document.getElementById('login').classList.remove('hidden');
+        document.getElementById('register').classList.remove('hidden');
+        ui.setStats(null);
+        await refreshProfile();
+    };
 }
 
 let joining = false;
@@ -324,7 +404,7 @@ async function play(override = null) {
         joining = false;
         return;
     }
-    net.send({ t: 'join', mode: form.mode, name: session.name, skin: session.skin, lo: activeClass(), token: session.token, room: form.priv ?? undefined });
+    net.send({ t: 'join', mode: form.mode, name: session.name, skin: session.skin, wskin: session.wskin, lo: activeClass(), token: session.token, room: form.priv ?? undefined });
 }
 
 function fatalErr(msg) {
@@ -688,7 +768,7 @@ function handleEvent(ev) {
                         for (const col of [0xff6fb5, 0xffd34f, 0x4fd6ff, 0x8e5cf7]) fx.spark(cp.clone().add(new THREE.Vector3(0, 1.3, 0)), col, 26, 7, 9, 1.1);
                         sfx.llama(v, pan, cp);
                     } else {
-                        // le son reste au coffre : il baisse (puis s'éteint en fondu) quand on s'éloigne
+                        // le son reste au caisson : il baisse (puis s'éteint en fondu) quand on s'éloigne
                         sfx.chest(cd?.ammo || cd?.k === 1, cp);
                     }
                 }
@@ -786,7 +866,7 @@ function handleEvent(ev) {
             if (ev.a === g.id) sfx.heal();
             break;
         case 'balloon':
-            ui.banner('La montgolfière décolle !');
+            ui.banner("L'avion décolle !");
             break;
         case 'jump':
             if (ev.a === g.id) sfx.jump();
@@ -988,7 +1068,7 @@ function handleEvent(ev) {
             break;
         }
         case 'end':
-            onEnd(ev.w);
+            onEnd(ev.w, ev.xp?.[game.id] ?? null);
             break;
         default:
             break;
@@ -1047,15 +1127,16 @@ function angleTo(id) {
     return -rel;
 }
 
-function onEnd(winner) {
+function onEnd(winner, xp) {
     if (game.ended) return;
     game.ended = true;
     document.exitPointerLock?.();
     const g = game;
     const won = winner === g.id;
+    const gain = xpLine(xp);
     if (won) {
         sfx.victory();
-        ui.endscreen({ title: '#1 VICTOIRE ROYALE', win: true, sub: `${g.me.view?.kills ?? 0} élimination(s). Bravo !`,
+        ui.endscreen({ title: '#1 VICTOIRE ROYALE', win: true, sub: `${g.me.view?.kills ?? 0} élimination(s). Bravo !${gain}`,
             onAgain: () => replay(), onMenu: () => location.reload() });
         return;
     }
@@ -1065,10 +1146,19 @@ function onEnd(winner) {
     ui.endscreen({
         title: top1 ? `TOP 1 : ${top1}` : 'FIN DE PARTIE',
         place: g.place ? `#${g.place}` : null, win: false,
-        sub: g.place ? `Vous avez fait top ${g.place}${g.total ? ` sur ${g.total}` : ''} · ${g.me.view?.kills ?? 0} élimination(s)`
-            : 'Fin de la partie',
+        sub: (g.place ? `Vous avez fait top ${g.place}${g.total ? ` sur ${g.total}` : ''} · ${g.me.view?.kills ?? 0} élimination(s)`
+            : 'Fin de la partie') + gain,
         onAgain: () => replay(), onMenu: () => location.reload(),
     });
+}
+
+/** Ligne d'expérience affichée en fin de partie (gain, niveau, paliers du passe). */
+function xpLine(xp) {
+    if (!xp) return '';
+    let out = ` · +${xp.g} XP (niveau ${xp.lv}, ${xp.in} / ${xp.nd})`;
+    if (xp.up) out += ' · NIVEAU SUPÉRIEUR !';
+    if (xp.rw?.length) out += ` · Débloqué : ${xp.rw.map((r) => esc(r.n)).join(', ')}`;
+    return out;
 }
 
 function replay() {
@@ -1419,7 +1509,7 @@ function simTick() {
         inp.fwd = inp.side = 0;
         g.glideBlock = true;
     }
-    // la touche du saut hors de la montgolfière ne doit pas ouvrir le planeur : il faut la relâcher
+    // la touche du saut hors de l'avion ne doit pas ouvrir le parachute : il faut la relâcher
     if (g.glideBlock) {
         if (!inp.glide && me.state !== 'bus') g.glideBlock = false;
         inp.glide = false;
@@ -1437,7 +1527,7 @@ function simTick() {
         S.stepPhysics(store, me.pred, inp, S.DT);
         me.pending.push({ seq: g.seq, inp });
         if (me.pending.length > 150) me.pending.shift();
-        if (wasFalling && !wasGlide && me.pred.glide) sfx.deploy();
+        if (!wasGlide && me.pred.glide) sfx.deploy();
         if (!wasFalling && me.pred.state === 'falling' && me.pred.vel[1] > 20) { sfx.launch(); ui.toast('Décollage !'); }
         if (!wasGround && me.pred.ground && !wasFalling && me.pred.veh == null) sfx.land(0.5);
     }
@@ -1511,6 +1601,8 @@ function frame(now) {
     const inp = g.lastInp || {};
     const falling = me.state === 'falling';
     const gliding = falling && !!me.pred?.glide;
+    // parachute ouvert en pleine partie (saut d'un toit) : on est sous voile, pas en largage
+    const chuting = !falling && me.state === 'alive' && !!me.pred?.glide;
     const aiming = ctl.mouseR && me.state === 'alive' && it && WEAPONS.includes(it.type);
     const scoped = aiming && it.type === 'sniper';
     const driving = !!me.pred && me.pred.veh !== null && me.pred.veh !== undefined;
@@ -1519,15 +1611,15 @@ function frame(now) {
     // au volant : assis à la place du conducteur (à gauche), visible par les vitres
     if (driving) me.char.root.position.add(new THREE.Vector3(-Math.cos(me.pred.cyaw) * DRIVER_SIDE, 0.12, Math.sin(me.pred.cyaw) * DRIVER_SIDE));
     let face = (driving ? me.pred.cyaw : seatV && !aiming && !(g.time - g.lastFire < 0.6) ? seatV.yaw : ctl.yaw) + Math.PI;
-    if ((falling || zipping) && me.pred && Math.hypot(me.pred.vel[0], me.pred.vel[2]) > 2.5) face = Math.atan2(me.pred.vel[0], me.pred.vel[2]);
+    if ((falling || chuting || zipping) && me.pred && Math.hypot(me.pred.vel[0], me.pred.vel[2]) > 2.5) face = Math.atan2(me.pred.vel[0], me.pred.vel[2]);
     const prevFace = me.char.root.rotation.y;
-    me.char.root.rotation.y = falling || zipping ? dampAngle(prevFace, face, 6, dt) : face;
-    const turnRate = falling ? wrapAngle(me.char.root.rotation.y - prevFace) / Math.max(dt, 1e-3) : 0;
-    me.char.setWeapon(it?.type ?? null, it?.r ?? 0);
+    me.char.root.rotation.y = falling || chuting || zipping ? dampAngle(prevFace, face, 6, dt) : face;
+    const turnRate = falling || chuting ? wrapAngle(me.char.root.rotation.y - prevFace) / Math.max(dt, 1e-3) : 0;
+    me.char.setWeapon(it?.type ?? null, it?.r ?? 0, session.wskin);
     const speed = me.pred ? Math.hypot(me.pred.vel[0], me.pred.vel[2]) : 0;
     me.char.update(dt, {
         speed, vel: me.pred?.vel, yaw: ctl.yaw, grounded: me.pred ? me.pred.ground : true, crouch: !!inp.crouch, sliding: !!me.pred && me.pred.slide > 0,
-        gliding: gliding || zipping, falling: falling && !zipping, diving: falling && !gliding && inp.fwd > 0, swimming: !!me.pred?.swim,
+        gliding: gliding || chuting || zipping, falling: falling && !zipping, diving: falling && !gliding && inp.fwd > 0, swimming: !!me.pred?.swim,
         aiming, shooting: g.time - g.lastFire < 0.35, holding: it?.type ?? null,
         using: !!me.view?.us, reloading: !!me.view?.rl, pitch: ctl.pitch, dead: me.state === 'dead',
         driving: driving || !!seatV, zipping, turn: turnRate,
@@ -1584,13 +1676,13 @@ function frame(now) {
         const prevR = r.char.root.rotation.y;
         r.char.root.rotation.y = rfly ? dampAngle(prevR, Math.atan2(b.v[0], b.v[2]), 6, dt) : cy + Math.PI;
         const rturn = rfly ? wrapAngle(r.char.root.rotation.y - prevR) / Math.max(dt, 1e-3) : 0;
-        r.char.setWeapon(b.w ?? null, b.wr ?? 0);
+        r.char.setWeapon(b.w ?? null, b.wr ?? 0, b.ws ?? 'standard');
         const rs = Math.hypot(b.p[0] - a.p[0], b.p[2] - a.p[2]) / Math.max(0.001, s.dt);
         const rv = [(b.p[0] - a.p[0]) / Math.max(0.001, s.dt), 0, (b.p[2] - a.p[2]) / Math.max(0.001, s.dt)];
         const rf = b.st === 'falling';
         const rz = !!b.zp;
         r.char.update(dt, {
-            speed: rs, vel: rv, yaw: ryaw, grounded: b.gr, crouch: b.c, sliding: b.sd, gliding: (rf && b.g) || rz, falling: rf && !rz, diving: rf && !b.g && b.v[1] < -34,
+            speed: rs, vel: rv, yaw: ryaw, grounded: b.gr, crouch: b.c, sliding: b.sd, gliding: b.g || rz, falling: rf && !rz, diving: rf && !b.g && b.v[1] < -34,
             swimming: b.sw, aiming: b.ad, shooting: false, holding: b.w ?? null, using: b.u, reloading: b.rl,
             pitch: b.pt, dead: b.st === 'dead', driving: drv || !!b.ps, zipping: rz, turn: rturn,
         });
@@ -1656,33 +1748,37 @@ function frame(now) {
     feel.fovK = dampTo(feel.fovK, speed > 9.6 ? 1 : speed > 7.6 ? 0.45 : 0, 5, dt);
 
     let mode = 'normal';
+    g.watch = null;
     // tous les skins font la même taille : la caméra est à la même hauteur pour tout le monde
-    const eye = 1.62 - feel.crouch * 0.38 - (sliding ? 0.5 : 0) + feel.dip + bobY;
+    const eye = 1.7 - feel.crouch * 0.4 - (sliding ? 0.52 : 0) + feel.dip + bobY;
     let pivot = new THREE.Vector3(vx + bobX * Math.cos(ctl.yaw), vy + eye, vz - bobX * Math.sin(ctl.yaw));
     let yaw = ctl.yaw;
     let pitch = ctl.pitch;
     let opts = { crouch: false, roll: feel.roll, fovAdd: feel.fovK * 7 };
     if (me.state === 'bus' && g.bal) {
         mode = 'orbit';
-        pivot = world.balloon.position.clone().add(new THREE.Vector3(0, 8, 0));
-        opts = { dist: 34 };
+        pivot = world.plane.localToWorld(new THREE.Vector3(0, 1, -12));
+        opts = { dist: 44 };
     } else if (driving) {
         mode = 'car';
-        pivot = new THREE.Vector3(vx, vy + 2.2, vz);
+        pivot = new THREE.Vector3(vx, vy + 2.25, vz);
         pitch = Math.min(pitch, 0.5) - 0.12;
     } else if (zipping) {
         mode = 'zip';
-    } else if (falling) {
-        mode = gliding ? 'glide' : 'sky';
-        pivot = new THREE.Vector3(vx, vy + 1.0, vz);
+    } else if (falling || chuting) {
+        mode = gliding || chuting ? 'glide' : 'sky';
+        // sous voile, on recule un peu la caméra et on vise plus haut : la voile reste à l'écran
+        pivot = new THREE.Vector3(vx, vy + (gliding || chuting ? 3.0 : 1.0), vz);
     } else if (me.state === 'dead') {
         if (g.spectate !== null && !g.remotes.has(g.spectate)) g.spectate = nextSpectate(g.spectate);
         const sp = g.spectate !== null ? g.remotes.get(g.spectate) : null;
         if (sp && sp.last.st !== 'dead') {
             mode = 'spec';
-            pivot = sp.char.root.position.clone().add(new THREE.Vector3(0, 1.62, 0));
+            pivot = sp.char.root.position.clone().add(new THREE.Vector3(0, 1.7, 0));
             g.specYaw = dampAngle(g.specYaw ?? sp.last.y, sp.last.y, 10, dt);
             yaw = g.specYaw;
+            // en spectateur, la carte, les sons et la bannière suivent le joueur observé
+            g.watch = { x: sp.char.root.position.x, y: sp.char.root.position.y, z: sp.char.root.position.z, yaw: g.specYaw };
             pitch = sp.last.pt * 0.6;
         } else {
             mode = 'orbit';
@@ -1694,15 +1790,15 @@ function frame(now) {
     }
     ctl.adsScale = scoped ? 0.32 : aiming ? 0.7 : 1;
     // vue à la première personne : toujours, sauf en voiture, en tyrolienne ou en vol
-    const fpv = me.state === 'alive' && !driving && !seatV && !zipping && !falling;
+    const fpv = me.state === 'alive' && !driving && !seatV && !zipping && !falling && !chuting;
     if (fpv) opts.fpv = true;
     if (aiming && it?.att) opts.zoom = attachMult(it.att).zoom;
     const camPos = rig.update(mode, pivot, yaw, pitch + (mode === 'normal' || mode === 'ads' ? g.recoil * 0.01 : 0), store, dt, opts);
     // caméra collée au personnage (pièce étroite) : on le masque pour voir devant soi
     if (fpv) me.char.root.visible = false;
-    else if (mode !== 'orbit' && mode !== 'spec') me.char.setFade((camera.position.distanceTo(new THREE.Vector3(vx, vy + 1.25, vz)) - 0.7) / 1.3);
+    else if (mode !== 'orbit' && mode !== 'spec') me.char.setFade((camera.position.distanceTo(new THREE.Vector3(vx, vy + 1.3, vz)) - 0.7) / 1.3);
     // arme en main (vue FPS)
-    viewModel.set(fpv ? it?.type ?? null : null, it?.r ?? 0);
+    viewModel.set(fpv ? it?.type ?? null : null, it?.r ?? 0, session.wskin);
     viewModel.update(dt, {
         on: fpv, speed, grounded: !!me.pred?.ground, aiming, scoped, using: !!me.view?.us,
         reloading: !!me.view?.rl, sprinting: !!inp.sprint && speed > 6.5, yaw: ctl.yaw, pitch: ctl.pitch,
@@ -1717,7 +1813,7 @@ function frame(now) {
     animateNades(dt);
 
     // --- monde, effets
-    world.setBalloon(g.state === 'bus' ? g.bal : null, dt, (now - (g.balAt ?? now)) / 1000);
+    world.setPlane(g.state === 'bus' ? g.bal : null, dt, (now - (g.balAt ?? now)) / 1000);
     world.update(dt, g.time, { x: vx, y: vy, z: vz }, camPos);
     const rainK = world.rain?.k ?? 0;
     scene.fog.density = 0.0021 * fogK * (1 + rainK * 1.4) * THREE.MathUtils.clamp(1 - (camPos.y - 40) / 160, 0.35, 1);
@@ -1775,18 +1871,22 @@ function frame(now) {
     if (now - g.lastMap > 100) {
         g.lastMap = now;
         const drops = [...(world.specials?.values() ?? [])].filter((c) => c.data.k === 3 && !c.data.open).map((c) => ({ x: c.data.x, z: c.data.z }));
-        const mm = { me: { x: vx, z: vz, yaw: ctl.yaw }, storm: g.storm?.ph >= 0 ? g.storm : null, bal: g.state === 'bus' ? g.bal : null, path: g.balPath, drops };
+        const w = g.watch ?? { x: vx, z: vz, yaw: ctl.yaw };
+        const mm = { me: { x: w.x, z: w.z, yaw: w.yaw }, storm: g.storm?.ph >= 0 ? g.storm : null, bal: g.state === 'bus' ? g.bal : null, path: g.balPath, drops };
         ui.drawMinimap(mm);
         if (!document.getElementById('bigmap').classList.contains('hidden')) ui.drawBigMap(mm);
-        poiBanner(vx, vz);
+        poiBanner(w.x, w.z);
     }
     // bourdonnement des coffres : seulement de près, à gauche ou à droite (les caisses de munitions sont silencieuses)
     let chestNear = 0;
     let chestPan = 0;
+    // on écoute depuis le joueur observé en spectateur (sinon le bourdonnement du coffre
+    // où l'on est mort tournerait en boucle pour toujours)
+    const ear = g.watch ?? { x: vx, y: vy, z: vz, yaw: ctl.yaw };
     const hearR = chestHearRange(CHEST_HEAR);
     for (const c of world.chestList()) {
         if (c.open || c.ammo || c.k === 1 || c.k === 3) continue;
-        const d = Math.hypot(c.x - vx, c.z - vz, (c.y - vy) * 1.5);
+        const d = Math.hypot(c.x - ear.x, c.z - ear.z, (c.y - ear.y) * 1.5);
         if (d >= hearR) continue;
         const v = (1 - d / hearR) ** 1.6;
         if (v > chestNear) {
@@ -1795,9 +1895,9 @@ function frame(now) {
         }
     }
     const fallSpeed = me.pred && falling ? Math.min(1, Math.abs(me.pred.vel[1]) / 40) : 0;
-    setListener(vx, vy, vz, ctl.yaw);
+    setListener(ear.x, ear.y, ear.z, ear.yaw);
     setAmbience({
-        wind: me.state === 'bus' ? 0.25 : zipping ? 0.7 : fallSpeed, chest: chestNear, chestPan, storm: inStorm ? 1 : 0, burner: me.state === 'bus' ? 1 : 0,
+        wind: me.state === 'bus' ? 0.25 : zipping ? 0.7 : fallSpeed, chest: chestNear, chestPan, storm: inStorm ? 1 : 0, plane: me.state === 'bus' ? 1 : 0,
         engine: driving ? 0.25 + Math.min(1, Math.abs(me.pred.cspd) / S.CAR_SPEED) * 0.75 : 0, zip: zipping ? 1 : 0,
     });
     if (!ctl.locked && !g.dead && !g.ended && !ui.pauseOpen()) ui.hint(`<b>Cliquez pour jouer</b> · ${K('help')} aide · ${K('map')} carte`);
@@ -1845,12 +1945,19 @@ function centerMessages() {
         const n = `${g.remotes.size + 1} joueur(s) sur la plateforme`;
         if (g.priv && !g.priv.go) ui.centerMsg(g.priv.host === g.id ? `<span class="big">${esc(g.priv.code)}</span>Code de votre partie privée · ${n} · <span class="key">Entrée</span> pour lancer`
             : `<span class="big">${esc(g.priv.code)}</span>Partie privée · ${n} · en attente de l'hôte`);
-        else ui.centerMsg(`<span class="big">${t > 0 ? t : '…'}</span>Départ de la montgolfière · ${n} · coffres et lance-roquettes en libre service !`);
+        else ui.centerMsg(`<span class="big">${t > 0 ? t : '…'}</span>Départ de l'avion · ${n} · coffres et lance-roquettes en libre service !`);
     } else if (me.state === 'bus') {
-        ui.centerMsg(`<span class="big">SAUTEZ !</span>Appuyez sur ${K('jump')} pour sauter de la montgolfière`);
+        ui.centerMsg(`<span class="big">SAUTEZ !</span>Appuyez sur ${K('jump')} pour sauter de l'avion`);
     } else if (me.state === 'falling' && me.pred && !me.pred.glide) {
         const agl = Math.max(0, Math.round(me.pred.pos[1] - S.groundOrWater(me.pred.pos[0], me.pred.pos[2])));
-        ui.centerMsg(`${agl} m · ${K('jump')} ouvrir le planeur · ${K('fwd')} piquer`);
+        ui.centerMsg(`${agl} m · ${K('jump')} ouvrir le parachute · ${K('fwd')} piquer`);
+    } else if (me.state === 'alive' && me.pred && me.pred.glide) {
+        ui.centerMsg(`Sous voile · ${K('crouch')} larguer la voile`);
+    } else if (me.state === 'alive' && me.pred && !me.pred.ground && !me.pred.swim && me.pred.vel[1] < -2
+        && me.pred.veh === null && !me.pred.zip
+        && me.pred.pos[1] - Math.max(S.groundOrWater(me.pred.pos[0], me.pred.pos[2]),
+            S.supportHeight(store, me.pred.pos[0], me.pred.pos[1], me.pred.pos[2])) >= S.PARA_MIN_AGL) {
+        ui.centerMsg(`${K('jump')} ouvrir le parachute`);
     } else {
         ui.centerMsg('');
     }
