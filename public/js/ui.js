@@ -196,8 +196,9 @@ export class UI {
         box.innerHTML = this.pass.map((t) => {
             const on = t.tier < level;
             const next = t.tier === level;
+            const sk = SKINS[t.id];
             const sw = t.kind === 'skin'
-                ? `background:url('img/skins/${t.id}.png') center/cover, #223`
+                ? `background:url('img/skins/${sk?.base ?? t.id}.png') center/cover, #223`
                 : `background:${UI.wskinSwatch(t.id)}`;
             return `<div class="tier${on ? ' on' : ''}${next ? ' next' : ''}">`
                 + `<div class="sw" style="${sw}"></div><b>PALIER ${t.tier}</b>`
@@ -225,11 +226,15 @@ export class UI {
         for (const [id, label] of Object.entries(names)) {
             const st = SKINS[id] ?? SKINS.knight;
             const g = st.chute;
+            const img = st.base ?? id;
+            // variante de tenue : la vignette du modèle d'origine, teintée comme en jeu
+            const tint = st.tint !== undefined
+                ? `<i class="tint" style="background:#${st.tint.toString(16).padStart(6, '0')}"></i>` : '';
             const d = document.createElement('div');
             d.className = 'skin';
             d.dataset.skin = id;
-            d.innerHTML = `<div class="sw" style="background:url('img/skins/${id}.png') center/cover, `
-                + `linear-gradient(160deg, ${g[0]} 0 45%, ${g[1]} 45% 55%, ${g[2] ?? g[0]} 55% 100%)"></div><span>${esc(label)}</span>`;
+            d.innerHTML = `<div class="sw" style="background:url('img/skins/${img}.png') center/cover, `
+                + `linear-gradient(160deg, ${g[0]} 0 45%, ${g[1]} 45% 55%, ${g[2] ?? g[0]} 55% 100%)">${tint}</div><span>${esc(label)}</span>`;
             d.onclick = () => this.selectSkin(id);
             box.appendChild(d);
         }

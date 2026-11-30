@@ -128,6 +128,14 @@ export const WEAPON_SKINS = {
     venom: { name: 'Venin', dark: 0x241038, mid: 0x5b2d8c, ac: 0x7dff4f, wood: 0x1b0c2a, rough: 0.4, metal: 0.4, glow: 0.5 },
     neon: { name: 'Néon', dark: 0x101820, mid: 0x14303c, ac: 0x2ef0ff, wood: 0x0c1218, rough: 0.3, metal: 0.6, glow: 0.9 },
     gold: { name: 'Or massif', dark: 0x8a6410, mid: 0xe8b32a, ac: 0xffd978, wood: 0x6d4e0c, rough: 0.2, metal: 0.95 },
+    digital: { name: 'Camo numérique', dark: 0x2b3440, mid: 0x55657a, ac: 0x8fa3ba, wood: 0x39434f, rough: 0.8 },
+    jungle: { name: 'Camo jungle', dark: 0x16301c, mid: 0x2f5c33, ac: 0x6d8c3a, wood: 0x1f3a22, rough: 0.92 },
+    savane: { name: 'Camo savane', dark: 0x5a4a22, mid: 0x9c8540, ac: 0xc8b06a, wood: 0x6e5a28, rough: 0.9 },
+    nuit: { name: 'Camo nocturne', dark: 0x121a26, mid: 0x1e2c3e, ac: 0x33465e, wood: 0x16202c, rough: 0.72 },
+    cuivre: { name: 'Cuivre patiné', dark: 0x5e3b22, mid: 0xb0703a, ac: 0x7fc6a8, wood: 0x4a2f1b, rough: 0.45, metal: 0.8 },
+    ivoire: { name: 'Ivoire', dark: 0xc8bda6, mid: 0xefe7d4, ac: 0xd8cbb0, wood: 0xb3a88f, rough: 0.5, metal: 0.2 },
+    obsidienne: { name: 'Obsidienne', dark: 0x0c0c10, mid: 0x1a1a22, ac: 0x6b3cff, wood: 0x0a0a0e, rough: 0.22, metal: 0.7, glow: 0.4 },
+    plasma: { name: 'Plasma', dark: 0x1b0a24, mid: 0x3d1163, ac: 0xff3ce0, wood: 0x140720, rough: 0.3, metal: 0.6, glow: 1 },
 };
 export const WEAPON_SKIN_IDS = Object.keys(WEAPON_SKINS);
 

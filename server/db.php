@@ -18,6 +18,15 @@ const SKINS = [
     'skel_mage'    => 'Squelette mage',
     'skel_rogue'   => 'Squelette voleur',
     'skel_minion'  => 'Sbire squelette',
+    // variantes de tenue (même modèle, autre teinte) débloquées par le passe
+    'knight_gold'  => 'Chevalier doré',
+    'knight_night' => 'Chevalier noir',
+    'barb_snow'    => 'Barbare des neiges',
+    'mage_blood'   => 'Mage de sang',
+    'rogue_shadow' => "Voleuse de l'ombre",
+    'hooded_sand'  => 'Nomade du désert',
+    'skel_gold'    => "Garde d'os doré",
+    'skel_toxic'   => 'Sbire toxique',
 ];
 
 /**
@@ -37,6 +46,14 @@ const WEAPON_SKINS = [
     'venom'    => 'Venin',
     'neon'     => 'Néon',
     'gold'     => 'Or massif',
+    'digital'  => 'Camo numérique',
+    'jungle'   => 'Camo jungle',
+    'savane'   => 'Camo savane',
+    'nuit'     => 'Camo nocturne',
+    'cuivre'   => 'Cuivre patiné',
+    'ivoire'   => 'Ivoire',
+    'obsidienne' => 'Obsidienne',
+    'plasma'   => 'Plasma',
 ];
 
 /** Débloqué dès le premier niveau, sans passe de combat. */
@@ -75,7 +92,7 @@ function battlePass(): array
 /** Expérience nécessaire pour passer du niveau $level au suivant. */
 function xpNeeded(int $level): int
 {
-    return 600 + 100 * max(0, $level - 1);
+    return 400 + 40 * max(0, $level - 1);
 }
 
 /** Niveau, progression dans le niveau et total à atteindre, à partir de l'expérience. */
