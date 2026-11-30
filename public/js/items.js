@@ -200,7 +200,7 @@ export function weaponModel(type, rarity = 0, wskin = 'standard') {
             muzzleAt(g, 0.95, 0.055);
             break;
         case 'rocket': {
-            const olive = m(legendary ? 0xb8860b : 0x4b5d33, { metalness: 0.3, roughness: 0.6 });
+            const olive = m(sk.mid ?? 0x4b5d33, { metalness: sk.metal ?? 0.3, roughness: sk.rough ?? 0.6 });
             part(g, cyl(0.075, 1.05, 14), olive, 0, 0.1, 0.18);
             part(g, cyl(0.09, 0.12, 14), dark, 0, 0.1, 0.72);
             part(g, cyl(0.085, 0.1, 14), dark, 0, 0.1, -0.36);

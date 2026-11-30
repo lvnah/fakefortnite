@@ -77,6 +77,9 @@ const POIS = [
     { id: 'green',   name: 'Serres Grises',   x: 96,   z: -322, r: 42, h: 4.0 },
     { id: 'swamp',   name: 'Marais Moisi',    x: -98,  z: 268,  r: 40, h: 2.2 },
     { id: 'depot',   name: 'Dépôt Dédale',    x: 300,  z: -60,  r: 56, h: 4.0 },
+    { id: 'quartier', name: 'Quartier Quadrillé', x: -120, z: -60, r: 62, h: 6.0 },
+    { id: 'commerce', name: 'Zone Zinzin',     x: 60,   z: 120,  r: 58, h: 5.0 },
+    { id: 'chantier', name: 'Chantier Chaotique', x: 215, z: -140, r: 48, h: 8.0 },
 ];
 const P = Object.fromEntries(POIS.map((p) => [p.id, p]));
 const LAKE = { x: -40, z: 222, r: 58 };
@@ -140,6 +143,19 @@ const ROADS = [
     polyline([[P.town.x, P.town.z], [-60, 20], [P.motel.x, P.motel.z]], 12),
     polyline([[P.town.x, P.town.z], [0, -160], [P.camp.x, P.camp.z]], 12),
     polyline([[P.factory.x, P.factory.z], [210, 250], [P.port.x, P.port.z]], 10),
+    // nouveaux quartiers
+    polyline([[P.town.x, P.town.z], [-60, -56], [P.quartier.x, P.quartier.z]], 10),
+    polyline([[P.quartier.x, P.quartier.z], [-160, -20], [P.motel.x, P.motel.z]], 10),
+    polyline([[P.town.x, P.town.z], [40, 60], [P.commerce.x, P.commerce.z]], 10),
+    polyline([[P.commerce.x, P.commerce.z], [20, 150], [P.lake.x, P.lake.z]], 10),
+    polyline([[P.commerce.x, P.commerce.z], [120, 180], [P.factory.x, P.factory.z]], 10),
+    polyline([[P.hamlet.x, P.hamlet.z], [200, -60], [P.chantier.x, P.chantier.z]], 10),
+    polyline([[P.chantier.x, P.chantier.z], [270, -140], [P.depot.x, P.depot.z]], 10),
+    // avenues qui traversent le centre de part en part
+    polyline([[-230, -150], [-60, -80], [60, -20], [200, 40]], 16),
+    polyline([[-210, 140], [-70, 40], [60, -30], [190, -150]], 16),
+    // périphérique : il fait le tour du centre urbanisé
+    polyline([[0, -210], [150, -150], [210, -10], [160, 140], [20, 205], [-140, 160], [-205, 20], [-150, -140], [0, -210]], 18),
 ];
 const RIVER = polyline([[LAKE.x + 10, LAKE.z + 40], [-20, 300], [10, 360], [-10, 460]], 18);
 
@@ -580,6 +596,100 @@ function poiCell(p) { return [Math.floor(p.x / CELL), Math.floor(p.z / CELL)]; }
     house(cx - 4, cz + 13, 4, 2, 1, STYLE.green, 'n', 'flat', { room: 'shop' });
 }
 
+// --- Quartier Quadrillé : des rues en damier, des immeubles et des pavillons
+{
+    const [cx, cz] = poiCell(P.quartier);
+    const S = STYLE;
+    const facades = [S.brick, S.white, S.blue, S.green, S.pink, S.yellow];
+    // deux rangées d'immeubles de part et d'autre d'une avenue, puis des pavillons autour
+    for (let k = 0; k < 5; k++) {
+        const dz = -10 + k * 5;
+        house(cx - 9, cz + dz, 3, 3, 3 + (k % 2), facades[k % 6], 'e', 'flat');
+        house(cx + 5, cz + dz, 3, 3, 2 + ((k + 1) % 3), facades[(k + 3) % 6], 'w', 'flat');
+    }
+    for (const [dx, dz, W, D, f, d] of [[-15, -13, 2, 2, 1, 's'], [-16, 4, 2, 2, 2, 'e'], [11, -13, 2, 2, 2, 'w'],
+        [12, 6, 3, 2, 1, 'w'], [-3, -16, 2, 2, 2, 'n'], [1, 13, 2, 2, 2, 's'], [-9, 13, 3, 2, 1, 'n']]) {
+        house(cx + dx, cz + dz, W, D, f, facades[(dx + dz + 12) % 6], d);
+    }
+}
+// --- Zone Zinzin : entrepôts commerciaux et parking
+{
+    const [cx, cz] = poiCell(P.commerce);
+    const S = STYLE;
+    house(cx - 7, cz - 6, 6, 4, 2, S.metal, 's', 'flat', { open: true, bigDoor: true, noWindows: true });
+    house(cx + 2, cz - 7, 4, 3, 2, S.white, 's', 'flat', { room: 'shop' });
+    house(cx - 8, cz + 1, 3, 3, 1, S.brick, 'n', 'flat');
+    house(cx - 3, cz + 2, 4, 2, 1, S.yellow, 'n', 'flat', { room: 'shop' });
+    house(cx + 3, cz + 1, 3, 3, 3, S.blue, 'w', 'flat');
+    for (const [dx, dz] of [[-10, -10], [8, -10], [-11, 6], [9, 6]]) {
+        house(cx + dx, cz + dz, 1, 1, 1, S.metal, 's', 'flat', { noWindows: true, noChest: true });
+    }
+}
+// --- Chantier Chaotique : immeubles en construction, grues et baraquements
+{
+    const [cx, cz] = poiCell(P.chantier);
+    const S = STYLE;
+    // carcasses : des étages sans murs, à ciel ouvert
+    // carcasses : des étages ouverts, sans toit, percés de baies
+    house(cx - 6, cz - 5, 4, 4, 4, S.white, 's', 'none', { open: true, bigDoor: true });
+    house(cx + 1, cz - 6, 3, 3, 3, S.white, 'w', 'none', { open: true, bigDoor: true });
+    house(cx - 2, cz + 2, 5, 3, 2, S.brick, 'n', 'flat', { noWindows: true });
+    for (const [dx, dz] of [[-9, 3], [6, 3], [5, -1]]) house(cx + dx, cz + dz, 2, 1, 1, S.barn, 's', 'flat', { noWindows: true });
+}
+
+// --- maisons le long des routes : la campagne se bâtit
+{
+    const S = STYLE;
+    const facades = [S.blue, S.yellow, S.brick, S.white, S.green, S.pink, S.logs];
+    let placed = 0;
+    for (const road of ROADS) {
+        for (let k = 5; k < road.length - 5; k += 3) {
+            if (rnd() > 0.68) continue;
+            const [ax, az] = road[k - 1];
+            const [bx, bz] = road[k + 1];
+            const len = Math.hypot(bx - ax, bz - az) || 1;
+            const nx = -(bz - az) / len, nz = (bx - ax) / len;
+            const side = rnd() < 0.5 ? 1 : -1;
+            const off = 13 + rnd() * 7;
+            const x = road[k][0] + nx * off * side;
+            const z = road[k][1] + nz * off * side;
+            if (Math.hypot(x, z) > 400) continue;
+            const gx = Math.floor(x / CELL), gz = Math.floor(z / CELL);
+            const W = 2 + (rnd() < 0.3 ? 1 : 0);
+            const D = 2;
+            // terrain praticable : ni mer, ni falaise, ni lieu déjà bâti
+            const hh = H[idx(clamp(Math.round((x + HALF) / STEP), 0, N - 1), clamp(Math.round((z + HALF) / STEP), 0, N - 1))];
+            if (hh < 2.6 || hh > 26) continue;
+            let near = false;
+            for (const p of POIS) if (Math.hypot(x - p.x, z - p.z) < p.r * 0.8) near = true;
+            if (near) continue;
+            if (house(gx, gz, W, D, 1 + (rnd() < 0.45 ? 1 : 0), facades[Math.floor(rnd() * facades.length)],
+                ['n', 's', 'e', 'w'][Math.floor(rnd() * 4)])) placed++;
+        }
+    }
+    console.log(`maisons le long des routes : ${placed}`);
+
+    // îlots du centre : de petits bâtiments comblent la ville entre les routes
+    let blocs = 0;
+    for (let z = -195; z <= 195; z += 27) for (let x = -195; x <= 195; x += 27) {
+        if (rnd() > 0.55) continue;
+        const px = x + rr(-9, 9);
+        const pz = z + rr(-9, 9);
+        if (Math.hypot(px, pz) > 205) continue;
+        let near = false;
+        for (const p of POIS) if (Math.hypot(px - p.x, pz - p.z) < p.r * 0.55) near = true;
+        if (near) continue;
+        const hh = H[idx(clamp(Math.round((px + HALF) / STEP), 0, N - 1), clamp(Math.round((pz + HALF) / STEP), 0, N - 1))];
+        if (hh < 2.6 || hh > 28) continue;
+        const W = 2 + Math.floor(rnd() * 2);
+        const D = 2 + Math.floor(rnd() * 2);
+        if (house(Math.floor(px / CELL), Math.floor(pz / CELL), W, D, 1 + Math.floor(rnd() * 3),
+            facades[Math.floor(rnd() * facades.length)], ['n', 's', 'e', 'w'][Math.floor(rnd() * 4)],
+            rnd() < 0.5 ? 'flat' : 'gable')) blocs++;
+    }
+    console.log(`îlots du centre : ${blocs}`);
+}
+
 // ------------------------------------------------------------ hauteur et sol finaux
 const heightAt = (x, z) => {
     const fx = (x + HALF) / STEP, fz = (z + HALF) / STEP;
@@ -617,7 +727,17 @@ for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
     if (rd < 3.6 && h > 0.5) s = 5;
     const farm = P.farm;
     if (Math.abs(x - (farm.x + 70)) < 34 && Math.abs(z - (farm.z + 14)) < 40 && h > 2) s = 6;
-    for (const p of [P.town, P.factory]) if (Math.hypot(x - p.x, z - p.z) < p.r * 0.55) s = 7;
+    for (const p of [P.town, P.factory, P.quartier, P.commerce, P.chantier]) {
+        if (Math.hypot(x - p.x, z - p.z) < p.r * 0.6) s = 7;
+    }
+    // Le centre de l'île est urbanisé : bitume, dalles et gravier. L'herbe ne reprend ses
+    // droits qu'en s'approchant du bord du monde.
+    const R = Math.hypot(x, z);
+    const urb = smooth(345, 215, R) * (1 - smooth(0.55, 0.95, sl));
+    if (urb > 0.45 && (s === 0 || s === 1 || s === 6 || s === 8 || s === 11)) {
+        const n = fbm(x * 0.012 + 11, z * 0.012 - 7, 3) + (urb - 0.7);
+        s = n > 0.2 ? 7 : (n > -0.12 ? 10 : 5);
+    }
     SPL[idx(i, j)] = s;
 }
 
@@ -651,6 +771,9 @@ for (let gz = -HALF + 6; gz < HALF - 6; gz += 7) for (let gx = -HALF + 6; gx < H
     else if (bio === 'marais') { dens = 0.1 + 0.22 * bw; kind = rnd() < 0.7 ? 2 : 1; }
     else if (bio === 'steppe') { dens *= 0.18; kind = 1; }
     else if (bio === 'friche') { dens = 0.08 + 0.14 * bw; kind = rnd() < 0.75 ? 2 : 0; }
+    // beaucoup moins de verdure, et quasiment aucune au centre urbanisé
+    const urb = smooth(345, 215, Math.hypot(x, z));
+    dens *= 0.55 * (1 - 0.92 * urb);
     const scale = kind === 2 ? rr(0.8, 1.2) : rr(0.85, 1.35);
     if (rnd() < dens && nodeOk(x, z, 3.2)) nodes.push(['tree', round2(x), round2(z), round2(scale), kind]);
 }
@@ -897,7 +1020,9 @@ console.log(`carte : ${(fs.statSync(OUT).size / 1024).toFixed(0)} Ko — ${piece
 if (process.argv[2]) {
     const S = 750;
     const img = Buffer.alloc(S * S * 3);
-    const COL = [[96, 170, 70], [52, 120, 52], [226, 210, 150], [128, 126, 122], [240, 244, 250], [170, 140, 96], [196, 176, 80], [150, 150, 150]];
+    // mêmes teintes que le rendu (SPLAT de world.js), sols 8 à 11 compris
+    const COL = [[116, 184, 78], [79, 154, 60], [234, 212, 154], [143, 139, 134], [244, 247, 251], [164, 125, 80],
+        [205, 184, 90], [180, 175, 164], [143, 169, 138], [91, 82, 67], [125, 123, 120], [194, 181, 102]];
     for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
         const x = (px / S) * SIZE - HALF, z = (py / S) * SIZE - HALF;
         const h = heightAt(x, z);

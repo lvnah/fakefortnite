@@ -1307,35 +1307,6 @@ function interactTarget() {
     return null;
 }
 
-/** Pièce de construction visée (pour afficher ses PV). */
-function aimedPiece() {
-    const g = game;
-    if (!g.me.pred || g.me.state !== 'alive' || riding() || g.me.seat) return null;
-    const f = ctl.forward();
-    const o = camera.position;
-    const C = S.CELL;
-    for (let d = 0.5; d < 9.5; d += 0.2) {
-        const x = o.x + f.x * d;
-        const y = o.y + f.y * d;
-        const z = o.z + f.z * d;
-        if (y < S.terrainHeight(x, z)) return null;
-        for (const pc of store.nearby(x, z)) {
-            let hit = false;
-            for (const b of S.pieceBoxes(pc)) {
-                if (x > b[0] - 0.12 && x < b[3] + 0.12 && y > b[1] - 0.05 && y < b[4] + 0.05 && z > b[2] - 0.12 && z < b[5] + 0.12) { hit = true; break; }
-            }
-            // cases déjà retirées : on vise quand même la pièce
-            if (!hit && pc.type === 'wall') {
-                hit = (pc.rot === 0 ? Math.abs(z - pc.gz * C) < 0.22 && x > pc.gx * C && x < pc.gx * C + C
-                    : Math.abs(x - pc.gx * C) < 0.22 && z > pc.gz * C && z < pc.gz * C + C) && y > pc.base && y < pc.base + C;
-            } else if (!hit && pc.type === 'floor' && pc.e) {
-                hit = x > pc.gx * C && x < pc.gx * C + C && z > pc.gz * C && z < pc.gz * C + C && Math.abs(y - pc.base - S.FLOOR_THICK / 2) < 0.25;
-            }
-            if (hit) return pc;
-        }
-    }
-    return null;
-}
 
 // ------------------------------------------------------------ grenades (vol entre deux instantanés)
 
@@ -1869,9 +1840,8 @@ function frame(now) {
     else if (target?.kind === 'door') ui.prompt(`${K('interact')} ${target.door.pc.o ? 'Fermer' : 'Ouvrir'} la porte`);
     else if (target?.kind === 'shop') ui.promptShop(target.s, me.view?.cash ?? 0, g.cfg?.loadoutCost ?? 4500, ctl.key('interact'));
     else ui.prompt(null);
-    // PV du mur visé : on voit ce qu'il reste à percer
-    const hpPc = me.state === 'alive' && !riding() ? aimedPiece() : null;
-    ui.pieceHp(hpPc && hpPc.max > 1 ? hpPc : null);
+    // plus rien n'est destructible : on n'affiche plus les PV des murs
+    ui.pieceHp(null);
     ui.tickArcs((id) => angleTo(id));
     const myVeh = driving ? world.vehicles.get(me.pred.veh) : seatV;
     ui.vehicle(myVeh && me.state === 'alive' ? myVeh.hp : null);
