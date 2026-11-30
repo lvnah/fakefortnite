@@ -132,19 +132,14 @@ export const WEAPON_SKIN_IDS = Object.keys(WEAPON_SKINS);
 /** Modèle d'arme pointant vers +z, poignée à l'origine. */
 export function weaponModel(type, rarity = 0, wskin = 'standard') {
     const g = new THREE.Group();
-    const rc = new THREE.Color(RARITY_COLORS[rarity] ?? RARITY_COLORS[0]);
+    // La rareté ne teinte plus l'arme : seule la peinture (le camo) change ses couleurs.
     const sk = WEAPON_SKINS[wskin] ?? WEAPON_SKINS.standard;
-    const legendary = rarity === 4 && !sk.dark;
-    const dark = sk.dark !== undefined
-        ? m(sk.dark, { roughness: sk.rough ?? 0.7, metalness: sk.metal ?? 0.25 })
-        : m(legendary ? 0xb8860b : 0x2d3138, legendary ? { metalness: 0.8, roughness: 0.3 } : {});
-    const mid = sk.mid !== undefined
-        ? m(sk.mid, { roughness: sk.rough ?? 0.6, metalness: sk.metal ?? 0.35 })
-        : m(legendary ? 0xd4a017 : 0x4a5059, legendary ? { metalness: 0.8, roughness: 0.25 } : {});
-    const ac = sk.ac !== undefined ? new THREE.Color(sk.ac) : rc;
-    const accent = m(ac.getHex(), { roughness: sk.rough ?? 0.4, metalness: sk.metal ?? 0.2, emissive: ac,
-        emissiveIntensity: sk.glow ?? (rarity >= 3 ? 0.35 : 0.08) });
-    const wood = m(sk.wood ?? 0x7a4a24, { metalness: sk.metal ?? 0, roughness: sk.rough ?? 0.7 });
+    const dark = m(sk.dark ?? 0x2b2f35, { roughness: sk.rough ?? 0.7, metalness: sk.metal ?? 0.25 });
+    const mid = m(sk.mid ?? 0x474d55, { roughness: sk.rough ?? 0.6, metalness: sk.metal ?? 0.35 });
+    const ac = new THREE.Color(sk.ac ?? 0x5e656d);
+    const accent = m(ac.getHex(), { roughness: sk.rough ?? 0.5, metalness: sk.metal ?? 0.3,
+        emissive: ac, emissiveIntensity: sk.glow ?? 0 });
+    const wood = m(sk.wood ?? 0x3a3e44, { metalness: sk.metal ?? 0.2, roughness: sk.rough ?? 0.7 });
     switch (type) {
         case 'pistol':
             part(g, rb(0.045, 0.06, 0.22), mid, 0, 0.06, 0.07);

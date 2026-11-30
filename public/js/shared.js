@@ -17,7 +17,7 @@ export const ROOF_H = 2;               // hauteur d'un cône / d'une pente de to
 export const GRAVITY = 30;
 export const WALK_SPEED = 6.2;
 export const SPRINT_SPEED = 8.6;
-export const TAC_SPEED = 11.2;         // sprint tactique (double appui sur Sprinter)
+export const TAC_SPEED = 11.2;         // sprint tactique (touche Sprinter)
 export const TAC_TIME = 2.2;           // durée maximale du sprint tactique
 export const TAC_RECHARGE = 5.0;       // temps pour récupérer toute l'endurance
 export const CROUCH_SPEED = 2.9;
@@ -839,10 +839,12 @@ export function stepPhysics(store, p, inp, dt) {
     const spd0 = Math.sqrt(p.vel[0] * p.vel[0] + p.vel[2] * p.vel[2]);
 
     // --- sprint tactique : court, très rapide, puis il faut récupérer.
+    // On court en permanence (plus besoin de maintenir une touche) ; la touche de sprint
+    // déclenche directement le sprint tactique, comme le double appui.
     // tacMax vient des atouts (« Athlète »), spdK des atouts et des accessoires de l'arme.
     const tacMax = p.tacMax ?? TAC_TIME;
     const spdK = p.spdK ?? 1;
-    const wantTac = !!inp.tac && !inp.ads && !inp.crouch && inp.fwd > 0 && p.ground && !p.swim && !falling;
+    const wantTac = (!!inp.tac || !!inp.sprint) && !inp.ads && !inp.crouch && inp.fwd > 0 && p.ground && !p.swim && !falling;
     let tacOn = false;
     if (wantTac && (p.tac ?? tacMax) > 0.05) {
         tacOn = true;
@@ -853,7 +855,7 @@ export function stepPhysics(store, p, inp, dt) {
 
     // --- glissade : il faut courir, et elle a un temps de recharge
     p.slideCd = Math.max(0, (p.slideCd ?? 0) - dt);
-    if (p.ground && !p.swim && inp.crouch && inp.sprint && moving && p.slide <= 0
+    if (p.ground && !p.swim && inp.crouch && moving && p.slide <= 0
         && p.slideCd <= 0 && spd0 > SLIDE_MIN_SPEED) {
         p.slide = SLIDE_TIME;
         p.slideDir = [mx, mz];
@@ -890,7 +892,7 @@ export function stepPhysics(store, p, inp, dt) {
         } else {
             if (inp.crouch) speed = CROUCH_SPEED;
             else if (tacOn) speed = TAC_SPEED;
-            else if (inp.sprint && inp.fwd > 0 && !inp.ads) speed = SPRINT_SPEED;
+            else if (inp.fwd > 0 && !inp.ads) speed = SPRINT_SPEED;   // course automatique
             if (inp.ads) speed *= ADS_FACTOR;
             // on recule et on se déplace de côté moins vite qu'on avance
             if (!tacOn) {

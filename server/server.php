@@ -60,7 +60,7 @@ const CASH_CHEST     = [120, 320];     // argent trouvé dans un coffre ordinair
 const CASH_AIRDROP   = [600, 900];     // argent d'un largage
 const CASH_FLOOR     = [40, 110];      // liasse au sol
 const CASH_KILL      = 250;            // argent récupéré sur un adversaire éliminé (en plus du sien)
-const LOADOUT_COST   = 1000;           // prix d'un largage de classe à un point d'achat
+const LOADOUT_COST   = 4500;           // prix d'un largage de classe à un point d'achat
 const SHOP_REACH     = 3.6;
 const SHOP_DROP_DELAY = 2.2;           // temps de chute du largage demandé
 const AMMO_EMPTY     = ['light' => 0, 'medium' => 0, 'shells' => 0, 'heavy' => 0, 'rockets' => 0];
@@ -746,9 +746,13 @@ function dropAll(array &$room, int $pid): void
  * d'attente reste intacte tant que la partie n'a pas commencé, pour ne pas en faire tomber
  * les joueurs avant le départ.
  */
+/**
+ * Plus rien n'est destructible : ni les bâtiments de la carte, ni le décor.
+ * Les tirs laissent des impacts, mais les murs tiennent.
+ */
 function pieceBreakable(array $room, array $pc): bool
 {
-    return empty($pc['nb']) || $room['state'] !== 'lobby';
+    return false;
 }
 
 function damageBuilding(array &$room, string $key, float $dmg, ?int $by): void
@@ -1788,6 +1792,40 @@ function waterDamage(array &$room, int $pid, float $dt): void
 // =========================================================== LOBBY DE DÉPART
 
 /** Point libre sur le pont du lobby. */
+/**
+ * Retire la plateforme d'attente (pièces, décor et plateformes de saut) quand la
+ * partie commence : le client la fait disparaître au même moment, personne ne peut
+ * donc s'y poser ni la voir flotter au large.
+ */
+function clearLobbyDeck(array &$room): void
+{
+    $L = MapData::$raw['lobby'] ?? null;
+    if ($L === null) {
+        return;
+    }
+    $r = $L['half'] + 6.0;
+    foreach (array_keys($room['buildings']) as $key) {
+        $pc = $room['buildings'][$key];
+        $x = ($pc['gx'] + 0.5) * CELL;
+        $z = ($pc['gz'] + 0.5) * CELL;
+        if (abs($x - $L['x']) <= $r && abs($z - $L['z']) <= $r) {
+            removePiece($room, $key);
+        }
+    }
+    foreach (array_keys($room['nodes'] ?? []) as $id) {
+        $n = $room['nodes'][$id];
+        if (abs($n['x'] - $L['x']) <= $r && abs($n['z'] - $L['z']) <= $r) {
+            removeNode($room, $id);
+        }
+    }
+    foreach (array_keys($room['pads'] ?? []) as $id) {
+        $pd = $room['pads'][$id];
+        if (abs($pd['x'] - $L['x']) <= $r && abs($pd['z'] - $L['z']) <= $r) {
+            unset($room['pads'][$id]);
+        }
+    }
+}
+
 function lobbySpot(): array
 {
     $L = MapData::$raw['lobby'];
@@ -1887,6 +1925,7 @@ function startBalloon(array &$room): void
     $pv = $room['priv'];
     fillWithBots($room, $pv !== null ? count($room['players']) + $pv['bots'] : max(BOT_FILL, count($room['players'])));
     $room['state'] = 'bus';
+    clearLobbyDeck($room);
     spawnLlamas($room);
     $room['startCount'] = count($room['players']);
     foreach (array_keys($room['players']) as $pid) {

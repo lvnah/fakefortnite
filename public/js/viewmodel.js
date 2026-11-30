@@ -6,15 +6,19 @@ import { weaponModel } from './items.js';
 const damp = (c, t, l, dt) => c + (t - c) * (1 - Math.exp(-l * dt));
 
 /** Position de repos / en visée de chaque arme (x droite, y haut, z avant), dans le repère caméra. */
+/**
+ * En visée, l'arme n'est pas centrée sur le viseur : elle reste décalée vers la droite,
+ * comme sur Warzone — le point de visée reste le viseur, pas le canon.
+ */
 const POSE = {
-    pistol: { hip: [0.14, -0.15, -0.5], ads: [0, -0.07, -0.44], s: 0.78 },
-    smg: { hip: [0.15, -0.16, -0.54], ads: [0, -0.075, -0.48], s: 0.7 },
-    ar: { hip: [0.16, -0.16, -0.56], ads: [0, -0.078, -0.5], s: 0.66 },
-    pump: { hip: [0.16, -0.16, -0.56], ads: [0, -0.078, -0.5], s: 0.62 },
-    sniper: { hip: [0.16, -0.15, -0.58], ads: [0, -0.076, -0.52], s: 0.56 },
-    rocket: { hip: [0.18, -0.17, -0.58], ads: [0.03, -0.1, -0.52], s: 0.5 },
+    pistol: { hip: [0.14, -0.15, -0.5], ads: [0.075, -0.075, -0.44], s: 0.78 },
+    smg: { hip: [0.15, -0.16, -0.54], ads: [0.08, -0.08, -0.48], s: 0.7 },
+    ar: { hip: [0.16, -0.16, -0.56], ads: [0.085, -0.082, -0.5], s: 0.66 },
+    pump: { hip: [0.16, -0.16, -0.56], ads: [0.085, -0.082, -0.5], s: 0.62 },
+    sniper: { hip: [0.16, -0.15, -0.58], ads: [0.09, -0.08, -0.52], s: 0.56 },
+    rocket: { hip: [0.18, -0.17, -0.58], ads: [0.1, -0.1, -0.52], s: 0.5 },
 };
-const DEFAULT_POSE = { hip: [0.13, -0.14, -0.48], ads: [0.03, -0.09, -0.42], s: 0.8 };
+const DEFAULT_POSE = { hip: [0.13, -0.14, -0.48], ads: [0.08, -0.09, -0.42], s: 0.8 };
 
 /** Teintes des gants et des manches de l'opérateur (cohérentes avec les tenues). */
 const GLOVE = 0x8a7f6d;

@@ -495,6 +495,7 @@ function onSnap(msg) {
     const g = game;
     for (const p of msg.players) g.names.set(p.id, p.n);
     g.state = msg.state;
+    if (msg.state !== 'lobby') hideLobbyDeck();
     g.alive = msg.alive;
     g.storm = msg.storm;
     g.bal = msg.bal;
@@ -1075,6 +1076,26 @@ function handleEvent(ev) {
     }
 }
 
+/**
+ * La plateforme d'attente disparaît quand la partie démarre : plus rien ne flotte
+ * au-dessus de la mer, et le serveur en retire aussi les collisions.
+ */
+let lobbyHidden = false;
+function hideLobbyDeck() {
+    const L = map.lobby;
+    if (lobbyHidden || !L) return;
+    lobbyHidden = true;
+    const R = L.half + 6;
+    for (const pc of [...store.buildings.values()]) {
+        const x = (pc.gx + 0.5) * S.CELL;
+        const z = (pc.gz + 0.5) * S.CELL;
+        if (Math.abs(x - L.x) > R || Math.abs(z - L.z) > R) continue;
+        buildings.remove(pc.key, false);
+        store.remove(pc.key);
+    }
+    world.hideLobby(L, R);
+}
+
 /** Amortissement indépendant du nombre d'images par seconde. */
 function dampTo(cur, target, lambda, dt) {
     return cur + (target - cur) * (1 - Math.exp(-lambda * dt));
@@ -1643,11 +1664,8 @@ function frame(now) {
         }
     }
 
-    // bruits de pas
-    if (me.pred && me.state === 'alive' && me.pred.ground && !me.pred.swim && !driving && !seatV && speed > 1.5) {
-        g.stepT += dt * speed / 2.6;
-        if (g.stepT >= 1) { g.stepT = 0; sfx.step(inp.crouch ? 0.35 : speed > 7 ? 0.9 : 0.65); }
-    }
+    // On n'entend plus ses propres pas : seuls ceux des autres joueurs comptent,
+    // c'est à eux qu'il faut tendre l'oreille.
 
     // --- autres joueurs
     const renderT = now - RENDER_DELAY;
@@ -1801,7 +1819,7 @@ function frame(now) {
     viewModel.set(fpv ? it?.type ?? null : null, it?.r ?? 0, session.wskin);
     viewModel.update(dt, {
         on: fpv, speed, grounded: !!me.pred?.ground, aiming, scoped, using: !!me.view?.us,
-        reloading: !!me.view?.rl, sprinting: !!inp.sprint && speed > 6.5, yaw: ctl.yaw, pitch: ctl.pitch,
+        reloading: !!me.view?.rl, sprinting: (!!inp.sprint || !!inp.tac) && speed > 9, yaw: ctl.yaw, pitch: ctl.pitch,
     });
     if (g.shake > 0) {
         g.shake = Math.max(0, g.shake - dt * 2.5);
@@ -1832,7 +1850,7 @@ function frame(now) {
     else if (target?.kind === 'exit') ui.prompt(me.seat ? `${K('interact')} Descendre · vous pouvez tirer depuis le véhicule` : `${K('interact')} Descendre · ${K('fwd')}/${K('back')} accélérer / freiner`);
     else if (target?.kind === 'zip') ui.prompt(`${K('interact')} Tyrolienne`);
     else if (target?.kind === 'door') ui.prompt(`${K('interact')} ${target.door.pc.o ? 'Fermer' : 'Ouvrir'} la porte`);
-    else if (target?.kind === 'shop') ui.promptShop(target.s, me.view?.cash ?? 0, g.cfg?.loadoutCost ?? 1000, ctl.key('interact'));
+    else if (target?.kind === 'shop') ui.promptShop(target.s, me.view?.cash ?? 0, g.cfg?.loadoutCost ?? 4500, ctl.key('interact'));
     else ui.prompt(null);
     // PV du mur visé : on voit ce qu'il reste à percer
     const hpPc = me.state === 'alive' && !riding() ? aimedPiece() : null;

@@ -925,7 +925,8 @@ function stepBody(array $room, array &$p, array $in, float $dt): void
     // tacMax vient des atouts (« Athlète »), spdK des atouts et des accessoires de l'arme.
     $tacMax = $p['tacMax'] ?? TAC_TIME;
     $spdK = $p['spdK'] ?? 1.0;
-    $wantTac = !empty($in['tac']) && !$in['ads'] && !$in['crouch'] && $in['fwd'] > 0
+    // On court en permanence ; la touche de sprint déclenche directement le sprint tactique.
+    $wantTac = (!empty($in['tac']) || !empty($in['sprint'])) && !$in['ads'] && !$in['crouch'] && $in['fwd'] > 0
         && $p['ground'] && !$p['swim'] && !$falling;
     $tacOn = false;
     if ($wantTac && ($p['tac'] ?? $tacMax) > 0.05) {
@@ -937,7 +938,7 @@ function stepBody(array $room, array &$p, array $in, float $dt): void
 
     // --- glissade : il faut courir, et elle a un temps de recharge
     $p['slideCd'] = max(0.0, ($p['slideCd'] ?? 0.0) - $dt);
-    if ($p['ground'] && !$p['swim'] && $in['crouch'] && $in['sprint'] && $moving && $p['slide'] <= 0.0
+    if ($p['ground'] && !$p['swim'] && $in['crouch'] && $moving && $p['slide'] <= 0.0
         && $p['slideCd'] <= 0.0 && $spd0 > SLIDE_MIN_SPEED) {
         $p['slide'] = SLIDE_TIME;
         $p['slideDir'] = [$mx, $mz];
@@ -978,8 +979,8 @@ function stepBody(array $room, array &$p, array $in, float $dt): void
                 $speed = CROUCH_SPEED;
             } elseif ($tacOn) {
                 $speed = TAC_SPEED;
-            } elseif ($in['sprint'] && $in['fwd'] > 0 && !$in['ads']) {
-                $speed = SPRINT_SPEED;
+            } elseif ($in['fwd'] > 0 && !$in['ads']) {
+                $speed = SPRINT_SPEED;   // course automatique
             }
             if ($in['ads']) {
                 $speed *= ADS_FACTOR;

@@ -880,7 +880,7 @@ export class UI {
         const K = (a) => `<span class="key">${esc(this.ctl.key(a))}</span>`;
         el.innerHTML = `<h2>Commandes</h2><div class="grid">
             <div>${K('fwd')}${K('left')}${K('back')}${K('right')} se déplacer</div><div>${K('jump')} sauter / parachute</div>
-            <div>${K('sprint')} sprinter · <b>double appui</b> : sprint tactique</div><div>${K('crouch')} s'accroupir · en courant : glissade (${K('jump')} pour l'annuler)</div>
+            <div>Course automatique · ${K('sprint')} sprint tactique</div><div>${K('crouch')} s'accroupir · en courant : glissade (${K('jump')} pour l'annuler)</div>
             <div><span class="key">Clic gauche</span> tirer / frapper / lancer</div><div><span class="key">Clic droit</span> viser</div>
             <div>Avancer contre un rebord : rétablissement</div><div>${K('reload')} recharger</div>
             <div>${K('interact')} ramasser, ouvrir, conduire, porte</div><div>${K('drop')} jeter l'arme tenue</div>
