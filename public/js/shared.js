@@ -845,10 +845,13 @@ export function stepPhysics(store, p, inp, dt) {
     const tacMax = p.tacMax ?? TAC_TIME;
     const spdK = p.spdK ?? 1;
     const wantTac = (!!inp.tac || !!inp.sprint) && !inp.ads && !inp.crouch && inp.fwd > 0 && p.ground && !p.swim && !falling;
+    // seringue : pendant quelques secondes, le sprint tactique ne coûte rien
+    p.stim = Math.max(0, (p.stim ?? 0) - dt);
     let tacOn = false;
-    if (wantTac && (p.tac ?? tacMax) > 0.05) {
+    if (wantTac && (p.stim > 0 || (p.tac ?? tacMax) > 0.05)) {
         tacOn = true;
-        p.tac = Math.max(0, (p.tac ?? tacMax) - dt);
+        if (p.stim <= 0) p.tac = Math.max(0, (p.tac ?? tacMax) - dt);
+        else p.tac = Math.min(tacMax, (p.tac ?? tacMax) + dt * (tacMax / TAC_RECHARGE));
     } else {
         p.tac = Math.min(tacMax, (p.tac ?? tacMax) + dt * (tacMax / TAC_RECHARGE));
     }

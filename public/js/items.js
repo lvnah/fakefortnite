@@ -15,6 +15,7 @@ export const ITEM_NAMES = {
     pad: 'Plateforme de saut',
     bandage: 'Bandages',
     medkit: 'Trousse de soin',
+    stim: 'Seringue',
     grenade: 'Grenade',
     smoke: 'Fumigène',
     plate: 'Plaque de gilet',
@@ -22,6 +23,7 @@ export const ITEM_NAMES = {
 /** Description courte (infobulle de l'inventaire). */
 export const ITEM_INFO = {
     bandage: '+30 PV', medkit: 'PV au maximum', grenade: 'Creuse un cratère', smoke: 'Rideau de fumée',
+    stim: 'Vie qui remonte + sprint tactique gratuit 3 s',
     pad: 'Se pose au sol, propulse en l\'air', plate: '+50 d\'armure (touche plaques)',
 };
 export const AMMO_NAMES = { light: 'Munitions légères', medium: 'Munitions moyennes', shells: 'Cartouches', heavy: 'Munitions lourdes', rockets: 'Roquettes' };
@@ -31,7 +33,7 @@ export const WEAPONS = ['pistol', 'smg', 'ar', 'pump', 'sniper', 'rocket'];
 /** Armes et équipements proposés dans « Créer une classe ». */
 export const LOADOUT_WEAPONS = ['pistol', 'smg', 'ar', 'pump', 'sniper', 'rocket'];
 export const LETHALS = ['grenade', 'smoke'];
-export const TACTICALS = ['bandage', 'medkit'];
+export const TACTICALS = ['bandage', 'medkit', 'stim'];
 export const UTILS = ['pad'];
 
 /** Accessoires d'arme (miroir de ATTACHMENTS côté serveur) : visée, tenue, portée, chargeur. */
@@ -56,7 +58,7 @@ export const PERKS = {
     carrier: { name: 'Porteur', desc: '8 plaques au lieu de 5' },
 };
 export const PERK_SLOTS = 2;
-export const CONSUMABLES = ['bandage', 'medkit', 'pad', 'grenade', 'smoke'];
+export const CONSUMABLES = ['bandage', 'medkit', 'stim', 'pad', 'grenade', 'smoke'];
 
 export function itemName(it) {
     if (!it) return '';
@@ -240,6 +242,13 @@ export function dropModel(it) {
         part(g, rb(0.08, 0.2, 0.2, 0.01), m(0xe8c23a, { metalness: 0.2, roughness: 0.6 }), 0, 0.12, 0);
     } else if (it.type === 'bandage') {
         for (const x of [-0.08, 0.08]) part(g, cyl(0.08, 0.12, 16), m(0xf3efe4, { metalness: 0, roughness: 0.9 }), x, 0.08, 0).rotation.y = Math.PI / 2;
+    } else if (it.type === 'stim') {
+        // seringue : corps transparent, piston, produit vert et aiguille
+        part(g, cyl(0.045, 0.2, 12), m(0xe8f1f7, { metalness: 0.1, roughness: 0.25, transparent: true, opacity: 0.85 }), 0, 0.12, 0);
+        part(g, cyl(0.04, 0.1, 12), m(0x5fe39a, { emissive: 0x2a8f5c, emissiveIntensity: 0.4 }), 0, 0.08, 0);
+        part(g, cyl(0.02, 0.08, 8), m(0x9fb3c2, { metalness: 0.5 }), 0, 0.245, 0);
+        part(g, rb(0.12, 0.02, 0.05, 0.005), m(0x9fb3c2, { metalness: 0.5 }), 0, 0.27, 0);
+        part(g, cyl(0.008, 0.09, 6), m(0xcfd8e3, { metalness: 0.9, roughness: 0.15 }), 0, 0.0, 0);
     } else if (it.type === 'medkit') {
         part(g, rb(0.42, 0.22, 0.3, 0.04), m(0xf4f4f4, { metalness: 0.1 }), 0, 0.12, 0);
         part(g, rb(0.2, 0.02, 0.06, 0.005), m(0xe02424), 0, 0.235, 0);
@@ -292,7 +301,7 @@ function heldModel(type) {
     let inner;
     if (POTIONS[type]) inner = potionModel(type);
     else inner = dropModel({ type, r: 0 });
-    const s = { grenade: 1.3, smoke: 1.3, medkit: 0.7, bandage: 0.9, pad: 0.6, plate: 0.9 }[type] ?? 1;
+    const s = { grenade: 1.3, smoke: 1.3, medkit: 0.7, bandage: 0.9, stim: 1.1, pad: 0.6, plate: 0.9 }[type] ?? 1;
     inner.scale.setScalar(s);
     inner.position.set(0, -0.08, 0.12);
     g.add(inner);
@@ -316,6 +325,7 @@ const ICON_PATHS = {
     rockets: '<rect x="27" y="14" width="10" height="34" rx="3" fill="#a3b07c"/><path d="M27 14 l5 -8 l5 8 z" fill="#e05040"/><path d="M24 48 h16 l-3 -6 h-10 z" fill="#777"/>',
     bandage: '<rect x="12" y="18" width="40" height="22" rx="6" fill="#fff"/><path d="M20 18 v22 M44 18 v22" stroke="#bbb" stroke-width="3"/>',
     medkit: '<rect x="10" y="14" width="44" height="32" rx="5" fill="#fff"/><path d="M32 20 v20 M22 30 h20" stroke="#e02424" stroke-width="7"/>',
+    stim: '<rect x="20" y="20" width="12" height="26" rx="2" fill="#e8f1f7" stroke="#9fb3c2" stroke-width="2"/><rect x="22" y="30" width="8" height="15" fill="#6fe3a0"/><rect x="22" y="12" width="8" height="9" rx="2" fill="#9fb3c2"/><path d="M32 33 h14" stroke="#cfd8e3" stroke-width="3"/><path d="M46 33 h10" stroke="#9fb3c2" stroke-width="2"/>',
     grenade: '<ellipse cx="30" cy="38" rx="15" ry="18" fill="#6b7a3e"/><path d="M16 32 h28 M15 40 h30 M17 48 h26" stroke="#4b5a2e" stroke-width="3"/><rect x="25" y="14" width="10" height="8" fill="#9aa0a8"/><path d="M35 16 l12 14" stroke="#9aa0a8" stroke-width="4" stroke-linecap="round"/><circle cx="22" cy="14" r="5" fill="none" stroke="#ddd" stroke-width="3"/>',
     light: '<rect x="22" y="14" width="8" height="34" rx="3" fill="#a8c6e6"/><rect x="34" y="14" width="8" height="34" rx="3" fill="#a8c6e6"/>',
     medium: '<rect x="18" y="12" width="9" height="38" rx="3" fill="#a3c27c"/><rect x="30" y="12" width="9" height="38" rx="3" fill="#a3c27c"/><rect x="42" y="12" width="9" height="38" rx="3" fill="#a3c27c"/>',

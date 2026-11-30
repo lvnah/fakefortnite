@@ -30,6 +30,8 @@ export const CHAR_HEIGHT = 1.95;
 /** Os utilisés pour les retouches procédurales (squelette KayKit). */
 const BONES = { chest: 'chest', head: 'head', spine: 'spine', hips: 'hips', handR: 'handslotr', handL: 'handslotl',
     armL: 'upperarml', armR: 'upperarmr', chain: ['hips', 'spine'] };
+/** Os escamotés en vue à la première personne : tout le haut du corps (le buste porte les bras et la tête). */
+const FPV_HIDE = ['chest'];
 
 function mat(color, opts = {}) {
     return new THREE.MeshStandardMaterial({ color, roughness: 0.65, metalness: 0, ...opts });
@@ -475,10 +477,46 @@ export class Character {
             this.b.armR.rotateZ(-2.3);
         }
         // l'arme reste rangée en l'air, dans l'eau, en voiture et sur la tyrolienne
-        this.holder.visible = !busy && !(a.using && !gun);
+        this.holder.visible = !busy && !(a.using && !gun) && !this.fpv;
         // recul : l'arme glisse de quelques centimètres vers l'arrière puis revient (rien d'autre ne bouge)
         const kick = gun && this.holder.visible ? (this.kickAmp ?? 0) * (1 - (this.kickT ?? 1)) ** 2 : 0;
         this.holder.position.set(-0.05 * kick / (this.scaleK || CHAR_SCALE), 0, 0);
+        this.applyFpv();
+    }
+
+    /**
+     * Vue à la première personne : on ne garde que le bassin et les jambes, qu'on voit en
+     * baissant les yeux. Tout le haut du corps (buste, bras, tête, cape) est escamoté : il
+     * est dans la caméra, et la vue FPS dessine déjà l'arme et les mains. Les os sont remis
+     * à l'échelle après l'animation, sinon l'AnimationMixer les réécrirait à chaque image.
+     */
+    setFpv(on) {
+        this.fpv = !!on;
+    }
+
+    applyFpv() {
+        if (!this.fpv) {
+            if (this.fpvOn) {
+                for (const key of FPV_HIDE) {
+                    const b = this.b[key];
+                    if (!b) continue;
+                    b.scale.setScalar(1);
+                    if (b.userData.fpvRest) b.position.copy(b.userData.fpvRest);
+                }
+                this.fpvOn = false;
+            }
+            return;
+        }
+        this.fpvOn = true;
+        for (const key of FPV_HIDE) {
+            const b = this.b[key];
+            if (!b) continue;
+            // Écraser l'os ne suffit pas : les sommets qu'il porte s'agglutinent à sa position
+            // et forment une boule sous la caméra. On l'envoie donc aussi très loin.
+            b.userData.fpvRest ??= b.position.clone();
+            b.scale.setScalar(0.0001);
+            b.position.set(0, -1000, 0);
+        }
     }
 
     /**

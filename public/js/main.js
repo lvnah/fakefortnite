@@ -567,7 +567,7 @@ function reconcile(p) {
         return;
     }
     const prev = me.pred ? [...me.pred.pos] : null;
-    if (!me.pred) me.pred = { pos: [], vel: [], yaw: 0, ground: true, glide: false, swim: false, slide: 0, slideDir: [0, 0], state: p.st, jumpQ: false, jumpBuf: 0, coyote: 0, tac: S.TAC_TIME, slideCd: 0, land: 0, mantle: 0, zip: null, veh: null, cyaw: 0, cspd: 0 };
+    if (!me.pred) me.pred = { pos: [], vel: [], yaw: 0, ground: true, glide: false, swim: false, slide: 0, slideDir: [0, 0], state: p.st, jumpQ: false, jumpBuf: 0, coyote: 0, tac: S.TAC_TIME, stim: 0, slideCd: 0, land: 0, mantle: 0, zip: null, veh: null, cyaw: 0, cspd: 0 };
     const pr = me.pred;
     pr.zip = p.zp ? { id: p.zp[0], t: p.zp[1], dir: p.zp[2] } : null;
     pr.veh = p.vh ? p.vh[0] : null;
@@ -581,6 +581,7 @@ function reconcile(p) {
     pr.coyote = p.cy ?? 0;
     pr.jumpBuf = p.jb ?? 0;
     pr.tac = p.tc ?? S.TAC_TIME;
+    pr.stim = p.sm ?? 0;
     pr.slideCd = p.scd ?? 0;
     pr.land = p.ld ?? 0;
     pr.tacMax = p.tmax ?? S.TAC_TIME;
@@ -865,6 +866,12 @@ function handleEvent(ev) {
             break;
         case 'healed':
             if (ev.a === g.id) sfx.heal();
+            break;
+        case 'stim':
+            if (ev.a === g.id) {
+                sfx.heal();
+                ui.toast(`Seringue : sprint tactique gratuit ${ev.t} s`);
+            }
             break;
         case 'balloon':
             ui.banner("L'avion décolle !");
@@ -1628,7 +1635,13 @@ function frame(now) {
     const scoped = aiming && it.type === 'sniper';
     const driving = !!me.pred && me.pred.veh !== null && me.pred.veh !== undefined;
     const zipping = !!me.pred?.zip;
+    // vue à la première personne : toujours, sauf en voiture, en tyrolienne ou en vol
+    const fpv = me.state === 'alive' && !driving && !seatV && !zipping && !falling && !chuting;
     me.char.root.position.set(vx, vy, vz);
+    // En vue FPS, le corps est avancé de quelques centimètres : la caméra se retrouve derrière
+    // le bassin et on voit ses jambes en baissant les yeux (le personnage reste à sa vraie
+    // place pour tout le monde, ce décalage n'existe que pour soi).
+    if (fpv) me.char.root.position.add(new THREE.Vector3(-Math.sin(ctl.yaw) * 0.38, 0, -Math.cos(ctl.yaw) * 0.38));
     // au volant : assis à la place du conducteur (à gauche), visible par les vitres
     if (driving) me.char.root.position.add(new THREE.Vector3(-Math.cos(me.pred.cyaw) * DRIVER_SIDE, 0.12, Math.sin(me.pred.cyaw) * DRIVER_SIDE));
     let face = (driving ? me.pred.cyaw : seatV && !aiming && !(g.time - g.lastFire < 0.6) ? seatV.yaw : ctl.yaw) + Math.PI;
@@ -1637,6 +1650,7 @@ function frame(now) {
     me.char.root.rotation.y = falling || chuting || zipping ? dampAngle(prevFace, face, 6, dt) : face;
     const turnRate = falling || chuting ? wrapAngle(me.char.root.rotation.y - prevFace) / Math.max(dt, 1e-3) : 0;
     me.char.setWeapon(it?.type ?? null, it?.r ?? 0, session.wskin);
+    me.char.setFpv(fpv);
     const speed = me.pred ? Math.hypot(me.pred.vel[0], me.pred.vel[2]) : 0;
     me.char.update(dt, {
         speed, vel: me.pred?.vel, yaw: ctl.yaw, grounded: me.pred ? me.pred.ground : true, crouch: !!inp.crouch, sliding: !!me.pred && me.pred.slide > 0,
@@ -1807,18 +1821,21 @@ function frame(now) {
         mode = scoped ? 'scope' : 'ads';
     }
     ctl.adsScale = scoped ? 0.32 : aiming ? 0.7 : 1;
-    // vue à la première personne : toujours, sauf en voiture, en tyrolienne ou en vol
-    const fpv = me.state === 'alive' && !driving && !seatV && !zipping && !falling && !chuting;
     if (fpv) opts.fpv = true;
     if (aiming && it?.att) opts.zoom = attachMult(it.att).zoom;
     const camPos = rig.update(mode, pivot, yaw, pitch + (mode === 'normal' || mode === 'ads' ? g.recoil * 0.01 : 0), store, dt, opts);
-    // caméra collée au personnage (pièce étroite) : on le masque pour voir devant soi
-    if (fpv) me.char.root.visible = false;
+    // en vue FPS on garde son corps : on voit ses jambes en baissant les yeux (la tête et les
+    // bras du modèle sont escamotés par setFpv, l'arme vient du modèle de vue)
+    if (fpv) me.char.setFade(1);
     else if (mode !== 'orbit' && mode !== 'spec') me.char.setFade((camera.position.distanceTo(new THREE.Vector3(vx, vy + 1.3, vz)) - 0.7) / 1.3);
     // arme en main (vue FPS)
     viewModel.set(fpv ? it?.type ?? null : null, it?.r ?? 0, session.wskin);
+    // objet tenu pendant une action : plaque (emplacement -1) ou consommable de l'emplacement visé
+    const act = me.view?.us ?? null;
+    const actKind = act ? (act.s < 0 ? 'plate' : me.view?.slots?.[act.s]?.type ?? null) : null;
     viewModel.update(dt, {
         on: fpv, speed, grounded: !!me.pred?.ground, aiming, scoped, using: !!me.view?.us,
+        action: actKind === 'pad' ? null : actKind, actionP: act?.p ?? 0,
         reloading: !!me.view?.rl, sprinting: (!!inp.sprint || !!inp.tac) && speed > 9, yaw: ctl.yaw, pitch: ctl.pitch,
     });
     if (g.shake > 0) {
@@ -2022,4 +2039,4 @@ document.getElementById('play').addEventListener('click', () => play());
 document.getElementById('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') play(); });
 document.getElementById('name').addEventListener('input', (e) => ui.setPlayerName(e.target.value.trim()));
 requestAnimationFrame(frame);
-window.__BI = { get game() { return game; }, renderer, buildings, ctl, world, store: () => store, loot, camera, sfx, send: (m) => net && net.send(m) };
+window.__BI = { get game() { return game; }, renderer, buildings, ctl, world, store: () => store, loot, camera, sfx, viewModel, send: (m) => net && net.send(m) };

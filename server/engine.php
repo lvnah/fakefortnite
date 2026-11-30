@@ -928,10 +928,16 @@ function stepBody(array $room, array &$p, array $in, float $dt): void
     // On court en permanence ; la touche de sprint déclenche directement le sprint tactique.
     $wantTac = (!empty($in['tac']) || !empty($in['sprint'])) && !$in['ads'] && !$in['crouch'] && $in['fwd'] > 0
         && $p['ground'] && !$p['swim'] && !$falling;
+    // seringue : pendant quelques secondes, le sprint tactique ne coûte rien
+    $p['stim'] = max(0.0, ($p['stim'] ?? 0.0) - $dt);
     $tacOn = false;
-    if ($wantTac && ($p['tac'] ?? $tacMax) > 0.05) {
+    if ($wantTac && ($p['stim'] > 0.0 || ($p['tac'] ?? $tacMax) > 0.05)) {
         $tacOn = true;
-        $p['tac'] = max(0.0, ($p['tac'] ?? $tacMax) - $dt);
+        if ($p['stim'] <= 0.0) {
+            $p['tac'] = max(0.0, ($p['tac'] ?? $tacMax) - $dt);
+        } else {
+            $p['tac'] = min($tacMax, ($p['tac'] ?? $tacMax) + $dt * ($tacMax / TAC_RECHARGE));
+        }
     } else {
         $p['tac'] = min($tacMax, ($p['tac'] ?? $tacMax) + $dt * ($tacMax / TAC_RECHARGE));
     }

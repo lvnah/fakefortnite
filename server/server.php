@@ -127,6 +127,10 @@ const WEAPONS = [
 const CONSUMABLES = [
     'bandage' => ['name' => 'Bandages', 'stack' => 6, 'time' => 2.2, 'hp' => 30, 'cap' => 100, 'r' => 0, 'kind' => 'tactical'],
     'medkit'  => ['name' => 'Trousse de soin', 'stack' => 3, 'time' => 4.0, 'hp' => 100, 'cap' => 100, 'r' => 1, 'kind' => 'tactical'],
+    // seringue : l'injection est rapide, la vie remonte ensuite petit à petit et le sprint
+    // tactique devient gratuit quelques secondes (comme le stim de Warzone)
+    'stim'    => ['name' => 'Seringue', 'stack' => 3, 'time' => 1.2, 'hot' => 65.0, 'hotT' => 6.0, 'stim' => 3.0,
+        'cap' => 100, 'r' => 2, 'kind' => 'tactical'],
     'pad'     => ['name' => 'Plateforme de saut', 'stack' => 2, 'time' => 0.5, 'pad' => true, 'r' => 2, 'kind' => 'util'],
     'grenade' => ['name' => 'Grenade', 'stack' => 4, 'time' => 0.0, 'nade' => true, 'r' => 1, 'kind' => 'lethal'],
     'smoke'   => ['name' => 'Fumigène', 'stack' => 3, 'time' => 0.0, 'nade' => true, 'smoke' => true, 'r' => 1, 'kind' => 'lethal'],
@@ -191,7 +195,7 @@ const AMMO_NAMES = ['light' => 'Munitions légères', 'medium' => 'Munitions moy
 const AMMO_PACK  = ['light' => 30, 'medium' => 30, 'shells' => 8, 'heavy' => 6, 'rockets' => 3];
 
 const LOOT_WEAPONS     = ['pistol' => 22, 'smg' => 18, 'ar' => 27, 'pump' => 23, 'sniper' => 8, 'rocket' => 6];
-const LOOT_CONSUMABLES = ['bandage' => 30, 'medkit' => 16, 'pad' => 8, 'grenade' => 20, 'smoke' => 12];
+const LOOT_CONSUMABLES = ['bandage' => 28, 'medkit' => 14, 'stim' => 18, 'pad' => 8, 'grenade' => 20, 'smoke' => 12];
 const RARITY_CHEST     = [22, 34, 28, 12, 4];
 const RARITY_FLOOR     = [45, 33, 16, 5, 1];
 
@@ -1415,7 +1419,7 @@ function startUse(array &$room, int $pid, int $slot): void
         return;
     }
     if (!isset($c['pad'])) {
-        $wantHp = isset($c['hp']) || isset($c['pool']);
+        $wantHp = isset($c['hp']) || isset($c['hot']) || isset($c['pool']);
         $wantSh = isset($c['sh']) || isset($c['pool']);
         $hpFull = !$wantHp || $p['hp'] >= $c['cap'];
         $shFull = !$wantSh || $p['sh'] >= (isset($c['pool']) ? SHIELD_MAX : $c['cap']);
@@ -1487,11 +1491,28 @@ function tickActions(array &$room, int $pid): void
             if (isset($c['hp'])) {
                 $p['hp'] = max($p['hp'], min((float) $c['cap'], $p['hp'] + $c['hp']));
             }
+            if (isset($c['hot'])) {
+                // la vie remonte petit à petit pendant quelques secondes
+                $p['hot'] = ['rate' => $c['hot'] / $c['hotT'], 'end' => $t + $c['hotT'], 'cap' => (float) $c['cap']];
+            }
+            if (isset($c['stim'])) {
+                $p['stim'] = (float) $c['stim'];
+                $p['tac'] = $p['tacMax'] ?? TAC_TIME;
+                $room['events'][] = ['k' => 'stim', 'a' => $pid, 't' => $c['stim']];
+            }
             $p['slots'][$slot]['n']--;
             if ($p['slots'][$slot]['n'] <= 0) {
                 $p['slots'][$slot] = null;
             }
             $room['events'][] = ['k' => 'healed', 'a' => $pid, 'it' => $item['type']];
+        }
+    }
+    // soin progressif de la seringue
+    if (!empty($p['hot'])) {
+        if ($p['state'] !== 'alive' || $t >= $p['hot']['end']) {
+            $p['hot'] = null;
+        } else {
+            $p['hp'] = min($p['hot']['cap'], $p['hp'] + $p['hot']['rate'] * DT);
         }
     }
     $p['bloom'] = max(0.0, $p['bloom'] - DT * 2.2);
@@ -2116,6 +2137,8 @@ function newPlayer(int $pid, ConnectionInterface $conn, array $profile, array $r
         'jumpBuf'   => 0.0,
         'coyote'    => 0.0,
         'tac'       => TAC_TIME,
+        'stim'      => 0.0,
+        'hot'       => null,
         'spdK'      => 1.0,
         'tacMax'    => TAC_TIME,
         'mantle'    => 0.0,
@@ -2422,6 +2445,7 @@ function snapshot(array $room): array
             'cy'   => round($p['coyote'] ?? 0.0, 4),
             'jb'   => round($p['jumpBuf'] ?? 0.0, 4),
             'tc'   => round($p['tac'] ?? TAC_TIME, 4),
+            'sm'   => round($p['stim'] ?? 0.0, 3),
             'sk'   => round($p['spdK'] ?? 1.0, 4),
             'tmax' => round(TAC_TIME * perkMult($p, 'tacK'), 3),
             'scd'  => round($p['slideCd'] ?? 0.0, 4),

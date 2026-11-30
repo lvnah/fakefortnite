@@ -143,9 +143,20 @@ export class CameraRig {
         let dist = 3.7;
         let fov = F;
         if (opts.fpv) {
-            // vue à la première personne : l'œil est le pivot, rien devant la caméra
-            cam.position.set(pivot.x, pivot.y, pivot.z);
-            cam.lookAt(pivot.x + f.x, pivot.y + f.y, pivot.z + f.z);
+            // Vue à la première personne : l'œil est légèrement en avant du pivot, pour qu'en
+            // baissant les yeux on voie son torse et ses jambes au lieu d'avoir la poitrine
+            // collée à l'objectif. Si un mur est juste devant, l'œil revient sur le pivot.
+            const fx = -Math.sin(yaw);
+            const fz = -Math.cos(yaw);
+            let off = opts.eye ?? 0.18;
+            for (let d = 0.12; d <= off; d += 0.08) {
+                if (insideSolid(store, pivot.x + fx * d, pivot.y, pivot.z + fz * d)) {
+                    off = Math.max(0, d - 0.12);
+                    break;
+                }
+            }
+            cam.position.set(pivot.x + fx * off, pivot.y, pivot.z + fz * off);
+            cam.lookAt(cam.position.x + f.x, cam.position.y + f.y, cam.position.z + f.z);
             if (opts.roll) cam.rotateZ(opts.roll);   // roulis (pas chassés, glissade)
             this.dist = 0;
             const zoom = opts.zoom ?? 1;
