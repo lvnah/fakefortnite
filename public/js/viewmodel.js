@@ -1,20 +1,24 @@
 // Arme vue à la première personne : un modèle accroché à la caméra, avec balancement
 // (marche), recul au tir, mise en joue et descente de l'arme pendant un soin.
 import * as THREE from 'three';
-import { weaponModel } from './items.js';
+import { weaponModel, potionModel, dropModel } from './items.js';
 
 const damp = (c, t, l, dt) => c + (t - c) * (1 - Math.exp(-l * dt));
 
 /** Position de repos / en visée de chaque arme (x droite, y haut, z avant), dans le repère caméra. */
+/**
+ * En visée, l'arme n'est pas centrée sur le viseur : elle reste décalée vers la droite,
+ * comme sur Warzone — le point de visée reste le viseur, pas le canon.
+ */
 const POSE = {
-    pistol: { hip: [0.14, -0.15, -0.5], ads: [0, -0.07, -0.44], s: 0.78 },
-    smg: { hip: [0.15, -0.16, -0.54], ads: [0, -0.075, -0.48], s: 0.7 },
-    ar: { hip: [0.16, -0.16, -0.56], ads: [0, -0.078, -0.5], s: 0.66 },
-    pump: { hip: [0.16, -0.16, -0.56], ads: [0, -0.078, -0.5], s: 0.62 },
-    sniper: { hip: [0.16, -0.15, -0.58], ads: [0, -0.076, -0.52], s: 0.56 },
-    rocket: { hip: [0.18, -0.17, -0.58], ads: [0.03, -0.1, -0.52], s: 0.5 },
+    pistol: { hip: [0.14, -0.15, -0.5], ads: [0.075, -0.075, -0.44], s: 0.78 },
+    smg: { hip: [0.15, -0.16, -0.54], ads: [0.08, -0.08, -0.48], s: 0.7 },
+    ar: { hip: [0.16, -0.16, -0.56], ads: [0.085, -0.082, -0.5], s: 0.66 },
+    pump: { hip: [0.16, -0.16, -0.56], ads: [0.085, -0.082, -0.5], s: 0.62 },
+    sniper: { hip: [0.16, -0.15, -0.58], ads: [0.09, -0.08, -0.52], s: 0.56 },
+    rocket: { hip: [0.18, -0.17, -0.58], ads: [0.1, -0.1, -0.52], s: 0.5 },
 };
-const DEFAULT_POSE = { hip: [0.13, -0.14, -0.48], ads: [0.03, -0.09, -0.42], s: 0.8 };
+const DEFAULT_POSE = { hip: [0.13, -0.14, -0.48], ads: [0.08, -0.09, -0.42], s: 0.8 };
 
 /** Teintes des gants et des manches de l'opérateur (cohérentes avec les tenues). */
 const GLOVE = 0x8a7f6d;
@@ -126,6 +130,51 @@ export class ViewModel {
         });
     }
 
+    /**
+     * Objet tenu à deux mains pendant une action (plaque de gilet, seringue…) : le modèle
+     * remplace l'arme le temps de l'animation.
+     */
+    setAction(kind) {
+        if (this.actionKind === kind) return;
+        this.actionKind = kind;
+        if (this.actionObj) {
+            this.root.remove(this.actionObj);
+            this.actionObj = null;
+        }
+        if (!kind) return;
+        const g = new THREE.Group();
+        const inner = kind === 'plate' ? potionModel('plate') : dropModel({ type: kind, r: 0 });
+        inner.scale.setScalar(kind === 'plate' ? 1.15 : 1.5);
+        inner.position.set(0, kind === 'plate' ? -0.17 : -0.12, 0);
+        g.add(inner);
+        g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.renderOrder = 20; } });
+        this.root.add(g);
+        this.actionObj = g;
+    }
+
+    /**
+     * Animation de l'objet tenu, façon Warzone.
+     * plaque : elle monte du bas, on l'enfonce dans le gilet d'un coup sec, le tout tremble ;
+     * seringue : elle monte à droite, on se pique d'un geste vif, puis on la jette.
+     */
+    animateAction(kind, k, t) {
+        const g = this.actionObj;
+        if (!g) return;
+        const inOut = Math.min(1, Math.min(k, 1 - k) * 6);      // entrée / sortie du champ
+        if (kind === 'plate') {
+            const push = k < 0.45 ? 0 : Math.min(1, (k - 0.45) / 0.3);
+            const shake = push > 0 && push < 1 ? Math.sin(t * 60) * 0.012 * (1 - push) : 0;
+            g.position.set(0.1 - push * 0.07 + shake, -0.32 + inOut * 0.22 - push * 0.04, -0.46 + push * 0.12);
+            g.rotation.set(-0.5 + push * 0.45, 0.5 - push * 0.4, 0.25 - push * 0.2 + shake);
+        } else {
+            // seringue : approche, piqûre sèche, retrait
+            const stab = k < 0.35 ? 0 : Math.min(1, (k - 0.35) / 0.12);
+            const back = k < 0.62 ? 0 : Math.min(1, (k - 0.62) / 0.38);
+            g.position.set(0.18 - stab * 0.05 + back * 0.12, -0.3 + inOut * 0.2 - stab * 0.05 - back * 0.16, -0.42 + stab * 0.13 - back * 0.1);
+            g.rotation.set(-1.1 + stab * 0.5, 0.6 - stab * 0.25, -0.5 + stab * 0.3 + back * 0.6);
+        }
+    }
+
     /** Un tir : l'arme recule et remonte brièvement. */
     shoot(amount = 1) {
         this.kick = Math.min(1.6, this.kick + amount);
@@ -137,13 +186,24 @@ export class ViewModel {
      * `on` à false range complètement l'arme (3e personne, mort, véhicule…).
      */
     update(dt, a) {
-        const show = !!a.on && !!this.obj && !a.scoped;
+        // action en cours (plaque, soin, seringue) : l'objet remplace l'arme dans les mains
+        const action = a.on && !a.scoped ? a.action ?? null : null;
+        this.setAction(action);
+        const show = !!a.on && (!!this.obj || !!action) && !a.scoped;
         this.root.visible = show;
-        this.visible = show;
+        this.visible = show && !action;
+        if (this.holder) this.holder.visible = !action;
+        if (action) {
+            this.actT = (this.actT ?? 0) + dt;
+            this.animateAction(action, Math.max(0, Math.min(1, a.actionP ?? 0)), this.actT);
+        } else {
+            this.actT = 0;
+        }
         if (!show) {
             this.bob = 0;
             return;
         }
+        if (action) return;
         const pose = POSE[this.type] ?? DEFAULT_POSE;
         this.ads = damp(this.ads, a.aiming ? 1 : 0, 16, dt);
         this.kickT = Math.min(1, this.kickT + dt * 7);

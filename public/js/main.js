@@ -495,6 +495,7 @@ function onSnap(msg) {
     const g = game;
     for (const p of msg.players) g.names.set(p.id, p.n);
     g.state = msg.state;
+    if (msg.state !== 'lobby') hideLobbyDeck();
     g.alive = msg.alive;
     g.storm = msg.storm;
     g.bal = msg.bal;
@@ -566,7 +567,7 @@ function reconcile(p) {
         return;
     }
     const prev = me.pred ? [...me.pred.pos] : null;
-    if (!me.pred) me.pred = { pos: [], vel: [], yaw: 0, ground: true, glide: false, swim: false, slide: 0, slideDir: [0, 0], state: p.st, jumpQ: false, jumpBuf: 0, coyote: 0, tac: S.TAC_TIME, slideCd: 0, land: 0, mantle: 0, zip: null, veh: null, cyaw: 0, cspd: 0 };
+    if (!me.pred) me.pred = { pos: [], vel: [], yaw: 0, ground: true, glide: false, swim: false, slide: 0, slideDir: [0, 0], state: p.st, jumpQ: false, jumpBuf: 0, coyote: 0, tac: S.TAC_TIME, stim: 0, slideCd: 0, land: 0, mantle: 0, zip: null, veh: null, cyaw: 0, cspd: 0 };
     const pr = me.pred;
     pr.zip = p.zp ? { id: p.zp[0], t: p.zp[1], dir: p.zp[2] } : null;
     pr.veh = p.vh ? p.vh[0] : null;
@@ -580,6 +581,7 @@ function reconcile(p) {
     pr.coyote = p.cy ?? 0;
     pr.jumpBuf = p.jb ?? 0;
     pr.tac = p.tc ?? S.TAC_TIME;
+    pr.stim = p.sm ?? 0;
     pr.slideCd = p.scd ?? 0;
     pr.land = p.ld ?? 0;
     pr.tacMax = p.tmax ?? S.TAC_TIME;
@@ -865,6 +867,12 @@ function handleEvent(ev) {
         case 'healed':
             if (ev.a === g.id) sfx.heal();
             break;
+        case 'stim':
+            if (ev.a === g.id) {
+                sfx.heal();
+                ui.toast(`Seringue : sprint tactique gratuit ${ev.t} s`);
+            }
+            break;
         case 'balloon':
             ui.banner("L'avion décolle !");
             break;
@@ -1075,6 +1083,26 @@ function handleEvent(ev) {
     }
 }
 
+/**
+ * La plateforme d'attente disparaît quand la partie démarre : plus rien ne flotte
+ * au-dessus de la mer, et le serveur en retire aussi les collisions.
+ */
+let lobbyHidden = false;
+function hideLobbyDeck() {
+    const L = map.lobby;
+    if (lobbyHidden || !L) return;
+    lobbyHidden = true;
+    const R = L.half + 6;
+    for (const pc of [...store.buildings.values()]) {
+        const x = (pc.gx + 0.5) * S.CELL;
+        const z = (pc.gz + 0.5) * S.CELL;
+        if (Math.abs(x - L.x) > R || Math.abs(z - L.z) > R) continue;
+        buildings.remove(pc.key, false);
+        store.remove(pc.key);
+    }
+    world.hideLobby(L, R);
+}
+
 /** Amortissement indépendant du nombre d'images par seconde. */
 function dampTo(cur, target, lambda, dt) {
     return cur + (target - cur) * (1 - Math.exp(-lambda * dt));
@@ -1279,35 +1307,6 @@ function interactTarget() {
     return null;
 }
 
-/** Pièce de construction visée (pour afficher ses PV). */
-function aimedPiece() {
-    const g = game;
-    if (!g.me.pred || g.me.state !== 'alive' || riding() || g.me.seat) return null;
-    const f = ctl.forward();
-    const o = camera.position;
-    const C = S.CELL;
-    for (let d = 0.5; d < 9.5; d += 0.2) {
-        const x = o.x + f.x * d;
-        const y = o.y + f.y * d;
-        const z = o.z + f.z * d;
-        if (y < S.terrainHeight(x, z)) return null;
-        for (const pc of store.nearby(x, z)) {
-            let hit = false;
-            for (const b of S.pieceBoxes(pc)) {
-                if (x > b[0] - 0.12 && x < b[3] + 0.12 && y > b[1] - 0.05 && y < b[4] + 0.05 && z > b[2] - 0.12 && z < b[5] + 0.12) { hit = true; break; }
-            }
-            // cases déjà retirées : on vise quand même la pièce
-            if (!hit && pc.type === 'wall') {
-                hit = (pc.rot === 0 ? Math.abs(z - pc.gz * C) < 0.22 && x > pc.gx * C && x < pc.gx * C + C
-                    : Math.abs(x - pc.gx * C) < 0.22 && z > pc.gz * C && z < pc.gz * C + C) && y > pc.base && y < pc.base + C;
-            } else if (!hit && pc.type === 'floor' && pc.e) {
-                hit = x > pc.gx * C && x < pc.gx * C + C && z > pc.gz * C && z < pc.gz * C + C && Math.abs(y - pc.base - S.FLOOR_THICK / 2) < 0.25;
-            }
-            if (hit) return pc;
-        }
-    }
-    return null;
-}
 
 // ------------------------------------------------------------ grenades (vol entre deux instantanés)
 
@@ -1607,7 +1606,13 @@ function frame(now) {
     const scoped = aiming && it.type === 'sniper';
     const driving = !!me.pred && me.pred.veh !== null && me.pred.veh !== undefined;
     const zipping = !!me.pred?.zip;
+    // vue à la première personne : toujours, sauf en voiture, en tyrolienne ou en vol
+    const fpv = me.state === 'alive' && !driving && !seatV && !zipping && !falling && !chuting;
     me.char.root.position.set(vx, vy, vz);
+    // En vue FPS, le corps est avancé de quelques centimètres : la caméra se retrouve derrière
+    // le bassin et on voit ses jambes en baissant les yeux (le personnage reste à sa vraie
+    // place pour tout le monde, ce décalage n'existe que pour soi).
+    if (fpv) me.char.root.position.add(new THREE.Vector3(-Math.sin(ctl.yaw) * 0.38, 0, -Math.cos(ctl.yaw) * 0.38));
     // au volant : assis à la place du conducteur (à gauche), visible par les vitres
     if (driving) me.char.root.position.add(new THREE.Vector3(-Math.cos(me.pred.cyaw) * DRIVER_SIDE, 0.12, Math.sin(me.pred.cyaw) * DRIVER_SIDE));
     let face = (driving ? me.pred.cyaw : seatV && !aiming && !(g.time - g.lastFire < 0.6) ? seatV.yaw : ctl.yaw) + Math.PI;
@@ -1616,6 +1621,7 @@ function frame(now) {
     me.char.root.rotation.y = falling || chuting || zipping ? dampAngle(prevFace, face, 6, dt) : face;
     const turnRate = falling || chuting ? wrapAngle(me.char.root.rotation.y - prevFace) / Math.max(dt, 1e-3) : 0;
     me.char.setWeapon(it?.type ?? null, it?.r ?? 0, session.wskin);
+    me.char.setFpv(fpv);
     const speed = me.pred ? Math.hypot(me.pred.vel[0], me.pred.vel[2]) : 0;
     me.char.update(dt, {
         speed, vel: me.pred?.vel, yaw: ctl.yaw, grounded: me.pred ? me.pred.ground : true, crouch: !!inp.crouch, sliding: !!me.pred && me.pred.slide > 0,
@@ -1643,11 +1649,8 @@ function frame(now) {
         }
     }
 
-    // bruits de pas
-    if (me.pred && me.state === 'alive' && me.pred.ground && !me.pred.swim && !driving && !seatV && speed > 1.5) {
-        g.stepT += dt * speed / 2.6;
-        if (g.stepT >= 1) { g.stepT = 0; sfx.step(inp.crouch ? 0.35 : speed > 7 ? 0.9 : 0.65); }
-    }
+    // On n'entend plus ses propres pas : seuls ceux des autres joueurs comptent,
+    // c'est à eux qu'il faut tendre l'oreille.
 
     // --- autres joueurs
     const renderT = now - RENDER_DELAY;
@@ -1789,19 +1792,22 @@ function frame(now) {
         mode = scoped ? 'scope' : 'ads';
     }
     ctl.adsScale = scoped ? 0.32 : aiming ? 0.7 : 1;
-    // vue à la première personne : toujours, sauf en voiture, en tyrolienne ou en vol
-    const fpv = me.state === 'alive' && !driving && !seatV && !zipping && !falling && !chuting;
     if (fpv) opts.fpv = true;
     if (aiming && it?.att) opts.zoom = attachMult(it.att).zoom;
     const camPos = rig.update(mode, pivot, yaw, pitch + (mode === 'normal' || mode === 'ads' ? g.recoil * 0.01 : 0), store, dt, opts);
-    // caméra collée au personnage (pièce étroite) : on le masque pour voir devant soi
-    if (fpv) me.char.root.visible = false;
+    // en vue FPS on garde son corps : on voit ses jambes en baissant les yeux (la tête et les
+    // bras du modèle sont escamotés par setFpv, l'arme vient du modèle de vue)
+    if (fpv) me.char.setFade(1);
     else if (mode !== 'orbit' && mode !== 'spec') me.char.setFade((camera.position.distanceTo(new THREE.Vector3(vx, vy + 1.3, vz)) - 0.7) / 1.3);
     // arme en main (vue FPS)
     viewModel.set(fpv ? it?.type ?? null : null, it?.r ?? 0, session.wskin);
+    // objet tenu pendant une action : plaque (emplacement -1) ou consommable de l'emplacement visé
+    const act = me.view?.us ?? null;
+    const actKind = act ? (act.s < 0 ? 'plate' : me.view?.slots?.[act.s]?.type ?? null) : null;
     viewModel.update(dt, {
         on: fpv, speed, grounded: !!me.pred?.ground, aiming, scoped, using: !!me.view?.us,
-        reloading: !!me.view?.rl, sprinting: !!inp.sprint && speed > 6.5, yaw: ctl.yaw, pitch: ctl.pitch,
+        action: actKind === 'pad' ? null : actKind, actionP: act?.p ?? 0,
+        reloading: !!me.view?.rl, sprinting: (!!inp.sprint || !!inp.tac) && speed > 9, yaw: ctl.yaw, pitch: ctl.pitch,
     });
     if (g.shake > 0) {
         g.shake = Math.max(0, g.shake - dt * 2.5);
@@ -1832,11 +1838,10 @@ function frame(now) {
     else if (target?.kind === 'exit') ui.prompt(me.seat ? `${K('interact')} Descendre · vous pouvez tirer depuis le véhicule` : `${K('interact')} Descendre · ${K('fwd')}/${K('back')} accélérer / freiner`);
     else if (target?.kind === 'zip') ui.prompt(`${K('interact')} Tyrolienne`);
     else if (target?.kind === 'door') ui.prompt(`${K('interact')} ${target.door.pc.o ? 'Fermer' : 'Ouvrir'} la porte`);
-    else if (target?.kind === 'shop') ui.promptShop(target.s, me.view?.cash ?? 0, g.cfg?.loadoutCost ?? 1000, ctl.key('interact'));
+    else if (target?.kind === 'shop') ui.promptShop(target.s, me.view?.cash ?? 0, g.cfg?.loadoutCost ?? 4500, ctl.key('interact'));
     else ui.prompt(null);
-    // PV du mur visé : on voit ce qu'il reste à percer
-    const hpPc = me.state === 'alive' && !riding() ? aimedPiece() : null;
-    ui.pieceHp(hpPc && hpPc.max > 1 ? hpPc : null);
+    // plus rien n'est destructible : on n'affiche plus les PV des murs
+    ui.pieceHp(null);
     ui.tickArcs((id) => angleTo(id));
     const myVeh = driving ? world.vehicles.get(me.pred.veh) : seatV;
     ui.vehicle(myVeh && me.state === 'alive' ? myVeh.hp : null);
@@ -2004,4 +2009,4 @@ document.getElementById('play').addEventListener('click', () => play());
 document.getElementById('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') play(); });
 document.getElementById('name').addEventListener('input', (e) => ui.setPlayerName(e.target.value.trim()));
 requestAnimationFrame(frame);
-window.__BI = { get game() { return game; }, renderer, buildings, ctl, world, store: () => store, loot, camera, sfx, send: (m) => net && net.send(m) };
+window.__BI = { get game() { return game; }, renderer, buildings, ctl, world, store: () => store, loot, camera, sfx, viewModel, send: (m) => net && net.send(m) };

@@ -18,6 +18,16 @@ export const SKINS = {
     skel_mage: { name: 'Squelette mage', chute: ['#3c096c', '#c77dff', '#10002b'] },
     skel_rogue: { name: 'Squelette voleur', chute: ['#1a1a1a', '#c0202a'] },
     skel_minion: { name: 'Sbire squelette', chute: ['#556b2f', '#d8d8c0', '#2d3a22'] },
+    // Variantes : même modèle, autre teinte. `base` est le modèle chargé, `tint` multiplie
+    // ses textures — une tenue à part entière, sans nouveau fichier à télécharger.
+    knight_gold: { name: 'Chevalier doré', base: 'knight', tint: 0xd9b45c, chute: ['#d9b45c', '#2b2b2b', '#f3e2a9'] },
+    knight_night: { name: 'Chevalier noir', base: 'knight', tint: 0x5b6070, chute: ['#23252c', '#5b6070', '#8f95a6'] },
+    barb_snow: { name: 'Barbare des neiges', base: 'barbarian', tint: 0xa8c6e0, chute: ['#a8c6e0', '#eef4fa', '#39506b'] },
+    mage_blood: { name: 'Mage de sang', base: 'mage', tint: 0xd2585c, chute: ['#8c1b22', '#d2585c', '#2a0d10'] },
+    rogue_shadow: { name: "Voleuse de l'ombre", base: 'rogue', tint: 0x6878c8, chute: ['#1b1f33', '#6878c8', '#0d0f1a'] },
+    hooded_sand: { name: 'Nomade du désert', base: 'hooded', tint: 0xd8c08c, chute: ['#d8c08c', '#8a6f44', '#f0e4c8'] },
+    skel_gold: { name: "Garde d'os doré", base: 'skel_warrior', tint: 0xe3c76a, chute: ['#e3c76a', '#2a2412', '#fff0b8'] },
+    skel_toxic: { name: 'Sbire toxique', base: 'skel_minion', tint: 0x8cff6a, chute: ['#2d3a22', '#8cff6a', '#16200f'] },
 };
 
 /**
@@ -30,6 +40,8 @@ export const CHAR_HEIGHT = 1.95;
 /** Os utilisés pour les retouches procédurales (squelette KayKit). */
 const BONES = { chest: 'chest', head: 'head', spine: 'spine', hips: 'hips', handR: 'handslotr', handL: 'handslotl',
     armL: 'upperarml', armR: 'upperarmr', chain: ['hips', 'spine'] };
+/** Os escamotés en vue à la première personne : tout le haut du corps (le buste porte les bras et la tête). */
+const FPV_HIDE = ['chest'];
 
 function mat(color, opts = {}) {
     return new THREE.MeshStandardMaterial({ color, roughness: 0.65, metalness: 0, ...opts });
@@ -204,7 +216,7 @@ export class Character {
     constructor(skinId, name, opts = {}) {
         this.skinId = SKINS[skinId] ? skinId : 'knight';
         this.style = SKINS[this.skinId];
-        this.base = this.skinId;
+        this.base = this.style?.base ?? this.skinId;
         this.rig = rigOf();
         this.bn = BONES;
         this.root = new THREE.Group();
@@ -247,10 +259,16 @@ export class Character {
         model.scale.setScalar(k);
         model.position.y = -0.95 - box.min.y * k;
         this.scaleK = k;
+        const tint = this.style?.tint;
         model.traverse((o) => {
             if (o.isMesh) {
                 o.castShadow = this.shadows;
                 o.receiveShadow = false;
+                if (tint !== undefined) {
+                    // variante de tenue : on teinte les matériaux du modèle d'origine
+                    o.material = o.material.clone();
+                    o.material.color.setHex(tint);
+                }
                 if (o.material.map) o.material.map.colorSpace = THREE.SRGBColorSpace;
             }
         });
@@ -475,10 +493,46 @@ export class Character {
             this.b.armR.rotateZ(-2.3);
         }
         // l'arme reste rangée en l'air, dans l'eau, en voiture et sur la tyrolienne
-        this.holder.visible = !busy && !(a.using && !gun);
+        this.holder.visible = !busy && !(a.using && !gun) && !this.fpv;
         // recul : l'arme glisse de quelques centimètres vers l'arrière puis revient (rien d'autre ne bouge)
         const kick = gun && this.holder.visible ? (this.kickAmp ?? 0) * (1 - (this.kickT ?? 1)) ** 2 : 0;
         this.holder.position.set(-0.05 * kick / (this.scaleK || CHAR_SCALE), 0, 0);
+        this.applyFpv();
+    }
+
+    /**
+     * Vue à la première personne : on ne garde que le bassin et les jambes, qu'on voit en
+     * baissant les yeux. Tout le haut du corps (buste, bras, tête, cape) est escamoté : il
+     * est dans la caméra, et la vue FPS dessine déjà l'arme et les mains. Les os sont remis
+     * à l'échelle après l'animation, sinon l'AnimationMixer les réécrirait à chaque image.
+     */
+    setFpv(on) {
+        this.fpv = !!on;
+    }
+
+    applyFpv() {
+        if (!this.fpv) {
+            if (this.fpvOn) {
+                for (const key of FPV_HIDE) {
+                    const b = this.b[key];
+                    if (!b) continue;
+                    b.scale.setScalar(1);
+                    if (b.userData.fpvRest) b.position.copy(b.userData.fpvRest);
+                }
+                this.fpvOn = false;
+            }
+            return;
+        }
+        this.fpvOn = true;
+        for (const key of FPV_HIDE) {
+            const b = this.b[key];
+            if (!b) continue;
+            // Écraser l'os ne suffit pas : les sommets qu'il porte s'agglutinent à sa position
+            // et forment une boule sous la caméra. On l'envoie donc aussi très loin.
+            b.userData.fpvRest ??= b.position.clone();
+            b.scale.setScalar(0.0001);
+            b.position.set(0, -1000, 0);
+        }
     }
 
     /**

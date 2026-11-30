@@ -632,6 +632,30 @@ export class World {
         for (const c of all) if ((c[6] ?? 0) >= 2) this.addSpecial(c);
     }
 
+    /**
+     * La plateforme d'attente ne doit plus se voir une fois la partie lancée : on efface
+     * ses coffres, son décor et ses plateformes de saut (les pièces sont retirées par main.js).
+     */
+    hideLobby(L, R) {
+        const inside = (x, z) => Math.abs(x - L.x) <= R && Math.abs(z - L.z) <= R;
+        const zero = new THREE.Matrix4().makeScale(0, 0, 0);
+        const pos = this.chestGlow?.geometry.attributes.position;
+        for (const c of this.chestMeshes.values()) {
+            if (c.special || !inside(c.data.x, c.data.z)) continue;
+            (c.data.ammo ? this.ammoBodies : this.chestBodies).setMatrixAt(c.index, zero);
+            c.lids.setMatrixAt(c.index, zero);
+            if (pos) pos.setY(c.index, -9999);
+        }
+        for (const im of [this.chestBodies, this.chestLids, this.ammoBodies, this.ammoLids]) {
+            if (im) im.instanceMatrix.needsUpdate = true;
+        }
+        if (pos) pos.needsUpdate = true;
+        if (this.props?.nodes?.length) this.props.load(this.props.nodes.filter((n) => !inside(n.x, n.z)));
+        for (const [id, pd] of [...(this.pads?.pads ?? new Map())]) {
+            if (inside(pd.x, pd.z)) this.pads.remove(id);
+        }
+    }
+
     // ------------------------------------------------------------ lamas à butin et largages
 
     /** c : [id, x, y, z, rot, open, k, lobby, gy] — k = 2 lama, k = 3 largage. */

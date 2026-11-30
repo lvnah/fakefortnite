@@ -15,6 +15,7 @@ export const ITEM_NAMES = {
     pad: 'Plateforme de saut',
     bandage: 'Bandages',
     medkit: 'Trousse de soin',
+    stim: 'Seringue',
     grenade: 'Grenade',
     smoke: 'Fumigène',
     plate: 'Plaque de gilet',
@@ -22,6 +23,7 @@ export const ITEM_NAMES = {
 /** Description courte (infobulle de l'inventaire). */
 export const ITEM_INFO = {
     bandage: '+30 PV', medkit: 'PV au maximum', grenade: 'Creuse un cratère', smoke: 'Rideau de fumée',
+    stim: 'Vie qui remonte + sprint tactique gratuit 3 s',
     pad: 'Se pose au sol, propulse en l\'air', plate: '+50 d\'armure (touche plaques)',
 };
 export const AMMO_NAMES = { light: 'Munitions légères', medium: 'Munitions moyennes', shells: 'Cartouches', heavy: 'Munitions lourdes', rockets: 'Roquettes' };
@@ -31,7 +33,7 @@ export const WEAPONS = ['pistol', 'smg', 'ar', 'pump', 'sniper', 'rocket'];
 /** Armes et équipements proposés dans « Créer une classe ». */
 export const LOADOUT_WEAPONS = ['pistol', 'smg', 'ar', 'pump', 'sniper', 'rocket'];
 export const LETHALS = ['grenade', 'smoke'];
-export const TACTICALS = ['bandage', 'medkit'];
+export const TACTICALS = ['bandage', 'medkit', 'stim'];
 export const UTILS = ['pad'];
 
 /** Accessoires d'arme (miroir de ATTACHMENTS côté serveur) : visée, tenue, portée, chargeur. */
@@ -56,7 +58,7 @@ export const PERKS = {
     carrier: { name: 'Porteur', desc: '8 plaques au lieu de 5' },
 };
 export const PERK_SLOTS = 2;
-export const CONSUMABLES = ['bandage', 'medkit', 'pad', 'grenade', 'smoke'];
+export const CONSUMABLES = ['bandage', 'medkit', 'stim', 'pad', 'grenade', 'smoke'];
 
 export function itemName(it) {
     if (!it) return '';
@@ -126,25 +128,28 @@ export const WEAPON_SKINS = {
     venom: { name: 'Venin', dark: 0x241038, mid: 0x5b2d8c, ac: 0x7dff4f, wood: 0x1b0c2a, rough: 0.4, metal: 0.4, glow: 0.5 },
     neon: { name: 'Néon', dark: 0x101820, mid: 0x14303c, ac: 0x2ef0ff, wood: 0x0c1218, rough: 0.3, metal: 0.6, glow: 0.9 },
     gold: { name: 'Or massif', dark: 0x8a6410, mid: 0xe8b32a, ac: 0xffd978, wood: 0x6d4e0c, rough: 0.2, metal: 0.95 },
+    digital: { name: 'Camo numérique', dark: 0x2b3440, mid: 0x55657a, ac: 0x8fa3ba, wood: 0x39434f, rough: 0.8 },
+    jungle: { name: 'Camo jungle', dark: 0x16301c, mid: 0x2f5c33, ac: 0x6d8c3a, wood: 0x1f3a22, rough: 0.92 },
+    savane: { name: 'Camo savane', dark: 0x5a4a22, mid: 0x9c8540, ac: 0xc8b06a, wood: 0x6e5a28, rough: 0.9 },
+    nuit: { name: 'Camo nocturne', dark: 0x121a26, mid: 0x1e2c3e, ac: 0x33465e, wood: 0x16202c, rough: 0.72 },
+    cuivre: { name: 'Cuivre patiné', dark: 0x5e3b22, mid: 0xb0703a, ac: 0x7fc6a8, wood: 0x4a2f1b, rough: 0.45, metal: 0.8 },
+    ivoire: { name: 'Ivoire', dark: 0xc8bda6, mid: 0xefe7d4, ac: 0xd8cbb0, wood: 0xb3a88f, rough: 0.5, metal: 0.2 },
+    obsidienne: { name: 'Obsidienne', dark: 0x0c0c10, mid: 0x1a1a22, ac: 0x6b3cff, wood: 0x0a0a0e, rough: 0.22, metal: 0.7, glow: 0.4 },
+    plasma: { name: 'Plasma', dark: 0x1b0a24, mid: 0x3d1163, ac: 0xff3ce0, wood: 0x140720, rough: 0.3, metal: 0.6, glow: 1 },
 };
 export const WEAPON_SKIN_IDS = Object.keys(WEAPON_SKINS);
 
 /** Modèle d'arme pointant vers +z, poignée à l'origine. */
 export function weaponModel(type, rarity = 0, wskin = 'standard') {
     const g = new THREE.Group();
-    const rc = new THREE.Color(RARITY_COLORS[rarity] ?? RARITY_COLORS[0]);
+    // La rareté ne teinte plus l'arme : seule la peinture (le camo) change ses couleurs.
     const sk = WEAPON_SKINS[wskin] ?? WEAPON_SKINS.standard;
-    const legendary = rarity === 4 && !sk.dark;
-    const dark = sk.dark !== undefined
-        ? m(sk.dark, { roughness: sk.rough ?? 0.7, metalness: sk.metal ?? 0.25 })
-        : m(legendary ? 0xb8860b : 0x2d3138, legendary ? { metalness: 0.8, roughness: 0.3 } : {});
-    const mid = sk.mid !== undefined
-        ? m(sk.mid, { roughness: sk.rough ?? 0.6, metalness: sk.metal ?? 0.35 })
-        : m(legendary ? 0xd4a017 : 0x4a5059, legendary ? { metalness: 0.8, roughness: 0.25 } : {});
-    const ac = sk.ac !== undefined ? new THREE.Color(sk.ac) : rc;
-    const accent = m(ac.getHex(), { roughness: sk.rough ?? 0.4, metalness: sk.metal ?? 0.2, emissive: ac,
-        emissiveIntensity: sk.glow ?? (rarity >= 3 ? 0.35 : 0.08) });
-    const wood = m(sk.wood ?? 0x7a4a24, { metalness: sk.metal ?? 0, roughness: sk.rough ?? 0.7 });
+    const dark = m(sk.dark ?? 0x2b2f35, { roughness: sk.rough ?? 0.7, metalness: sk.metal ?? 0.25 });
+    const mid = m(sk.mid ?? 0x474d55, { roughness: sk.rough ?? 0.6, metalness: sk.metal ?? 0.35 });
+    const ac = new THREE.Color(sk.ac ?? 0x5e656d);
+    const accent = m(ac.getHex(), { roughness: sk.rough ?? 0.5, metalness: sk.metal ?? 0.3,
+        emissive: ac, emissiveIntensity: sk.glow ?? 0 });
+    const wood = m(sk.wood ?? 0x3a3e44, { metalness: sk.metal ?? 0.2, roughness: sk.rough ?? 0.7 });
     switch (type) {
         case 'pistol':
             part(g, rb(0.045, 0.06, 0.22), mid, 0, 0.06, 0.07);
@@ -195,7 +200,7 @@ export function weaponModel(type, rarity = 0, wskin = 'standard') {
             muzzleAt(g, 0.95, 0.055);
             break;
         case 'rocket': {
-            const olive = m(legendary ? 0xb8860b : 0x4b5d33, { metalness: 0.3, roughness: 0.6 });
+            const olive = m(sk.mid ?? 0x4b5d33, { metalness: sk.metal ?? 0.3, roughness: sk.rough ?? 0.6 });
             part(g, cyl(0.075, 1.05, 14), olive, 0, 0.1, 0.18);
             part(g, cyl(0.09, 0.12, 14), dark, 0, 0.1, 0.72);
             part(g, cyl(0.085, 0.1, 14), dark, 0, 0.1, -0.36);
@@ -245,6 +250,13 @@ export function dropModel(it) {
         part(g, rb(0.08, 0.2, 0.2, 0.01), m(0xe8c23a, { metalness: 0.2, roughness: 0.6 }), 0, 0.12, 0);
     } else if (it.type === 'bandage') {
         for (const x of [-0.08, 0.08]) part(g, cyl(0.08, 0.12, 16), m(0xf3efe4, { metalness: 0, roughness: 0.9 }), x, 0.08, 0).rotation.y = Math.PI / 2;
+    } else if (it.type === 'stim') {
+        // seringue : corps transparent, piston, produit vert et aiguille
+        part(g, cyl(0.045, 0.2, 12), m(0xe8f1f7, { metalness: 0.1, roughness: 0.25, transparent: true, opacity: 0.85 }), 0, 0.12, 0);
+        part(g, cyl(0.04, 0.1, 12), m(0x5fe39a, { emissive: 0x2a8f5c, emissiveIntensity: 0.4 }), 0, 0.08, 0);
+        part(g, cyl(0.02, 0.08, 8), m(0x9fb3c2, { metalness: 0.5 }), 0, 0.245, 0);
+        part(g, rb(0.12, 0.02, 0.05, 0.005), m(0x9fb3c2, { metalness: 0.5 }), 0, 0.27, 0);
+        part(g, cyl(0.008, 0.09, 6), m(0xcfd8e3, { metalness: 0.9, roughness: 0.15 }), 0, 0.0, 0);
     } else if (it.type === 'medkit') {
         part(g, rb(0.42, 0.22, 0.3, 0.04), m(0xf4f4f4, { metalness: 0.1 }), 0, 0.12, 0);
         part(g, rb(0.2, 0.02, 0.06, 0.005), m(0xe02424), 0, 0.235, 0);
@@ -297,7 +309,7 @@ function heldModel(type) {
     let inner;
     if (POTIONS[type]) inner = potionModel(type);
     else inner = dropModel({ type, r: 0 });
-    const s = { grenade: 1.3, smoke: 1.3, medkit: 0.7, bandage: 0.9, pad: 0.6, plate: 0.9 }[type] ?? 1;
+    const s = { grenade: 1.3, smoke: 1.3, medkit: 0.7, bandage: 0.9, stim: 1.1, pad: 0.6, plate: 0.9 }[type] ?? 1;
     inner.scale.setScalar(s);
     inner.position.set(0, -0.08, 0.12);
     g.add(inner);
@@ -321,6 +333,7 @@ const ICON_PATHS = {
     rockets: '<rect x="27" y="14" width="10" height="34" rx="3" fill="#a3b07c"/><path d="M27 14 l5 -8 l5 8 z" fill="#e05040"/><path d="M24 48 h16 l-3 -6 h-10 z" fill="#777"/>',
     bandage: '<rect x="12" y="18" width="40" height="22" rx="6" fill="#fff"/><path d="M20 18 v22 M44 18 v22" stroke="#bbb" stroke-width="3"/>',
     medkit: '<rect x="10" y="14" width="44" height="32" rx="5" fill="#fff"/><path d="M32 20 v20 M22 30 h20" stroke="#e02424" stroke-width="7"/>',
+    stim: '<rect x="20" y="20" width="12" height="26" rx="2" fill="#e8f1f7" stroke="#9fb3c2" stroke-width="2"/><rect x="22" y="30" width="8" height="15" fill="#6fe3a0"/><rect x="22" y="12" width="8" height="9" rx="2" fill="#9fb3c2"/><path d="M32 33 h14" stroke="#cfd8e3" stroke-width="3"/><path d="M46 33 h10" stroke="#9fb3c2" stroke-width="2"/>',
     grenade: '<ellipse cx="30" cy="38" rx="15" ry="18" fill="#6b7a3e"/><path d="M16 32 h28 M15 40 h30 M17 48 h26" stroke="#4b5a2e" stroke-width="3"/><rect x="25" y="14" width="10" height="8" fill="#9aa0a8"/><path d="M35 16 l12 14" stroke="#9aa0a8" stroke-width="4" stroke-linecap="round"/><circle cx="22" cy="14" r="5" fill="none" stroke="#ddd" stroke-width="3"/>',
     light: '<rect x="22" y="14" width="8" height="34" rx="3" fill="#a8c6e6"/><rect x="34" y="14" width="8" height="34" rx="3" fill="#a8c6e6"/>',
     medium: '<rect x="18" y="12" width="9" height="38" rx="3" fill="#a3c27c"/><rect x="30" y="12" width="9" height="38" rx="3" fill="#a3c27c"/><rect x="42" y="12" width="9" height="38" rx="3" fill="#a3c27c"/>',
